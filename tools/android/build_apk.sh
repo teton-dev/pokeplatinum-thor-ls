@@ -7,6 +7,10 @@
 #
 # The APK contains code only. Game files are extracted from the player's own ROM on
 # first launch, exactly like the PC releases.
+#
+# HEARTGOLD_LIB=<the HGSS fork's build_android/meson/main.so> builds SinjohDS (Platinum and HGSS in one app,
+# docs/thor/dev/merge-apps.md) instead of Eterna: this game's library goes in as libplatinum.so and that one as
+# libheartgold.so (the Gradle flavour "sinjohds"). Build the HGSS fork's APK first to have its main.so.
 set -euo pipefail
 
 # (pwd -W under MSYS2: S:/... paths, which the native Windows meson, cmake and NDK read; elsewhere plain pwd)
@@ -123,8 +127,22 @@ $MESON compile -C "$BUILD/meson" --ninja-args=-k,0 main
 # 5. Assemble the Gradle project
 APP=$ROOT/android/app/src/main
 JNI=$APP/jniLibs/$ABI
-mkdir -p "$JNI" "$APP/assets" "$APP/java/org/libsdl"
-"$TOOLCHAIN/bin/llvm-strip$EXE" --strip-unneeded -o "$JNI/libmain.so" "$BUILD/meson/main.so"
+if [ -n "${HEARTGOLD_LIB:-}" ]; then
+    [ -f "$HEARTGOLD_LIB" ] || { echo "HEARTGOLD_LIB: no such file: $HEARTGOLD_LIB" >&2; exit 1; }
+    FLAVOR=sinjohds
+else
+    FLAVOR=eterna
+fi
+# The game libraries go in the flavour's own jniLibs (SDL2, which both use, in main's)
+FLAVOR_JNI=$ROOT/android/app/src/$FLAVOR/jniLibs/$ABI
+rm -rf "$ROOT/android/app/src/eterna/jniLibs" "$ROOT/android/app/src/sinjohds/jniLibs" "$JNI/libmain.so"
+mkdir -p "$JNI" "$FLAVOR_JNI" "$APP/assets" "$APP/java/org/libsdl"
+if [ "$FLAVOR" = sinjohds ]; then
+    "$TOOLCHAIN/bin/llvm-strip$EXE" --strip-unneeded -o "$FLAVOR_JNI/libplatinum.so" "$BUILD/meson/main.so"
+    "$TOOLCHAIN/bin/llvm-strip$EXE" --strip-unneeded -o "$FLAVOR_JNI/libheartgold.so" "$HEARTGOLD_LIB"
+else
+    "$TOOLCHAIN/bin/llvm-strip$EXE" --strip-unneeded -o "$FLAVOR_JNI/libmain.so" "$BUILD/meson/main.so"
+fi
 cp "$PREFIX/lib/libSDL2.so" "$JNI/"
 rm -rf "$APP/java/org/libsdl/app"
 cp -r "$DEPS/SDL/android-project/app/src/main/java/org/libsdl/app" "$APP/java/org/libsdl/"
@@ -134,5 +152,6 @@ cp "$ROOT/res/pc_port/dwc_nv.bin" "$APP/assets/firmware.bin"
 "$ROOT/tools/scripts/copy_licenses.sh" "$APP/assets/licenses"
 
 # 6. APK
-(cd "$ROOT/android" && gradle --no-daemon assembleRelease)
-echo "APK: $ROOT/android/app/build/outputs/apk/release/app-release.apk"
+TASK=assemble$(echo "${FLAVOR:0:1}" | tr a-z A-Z)${FLAVOR:1}Release
+(cd "$ROOT/android" && gradle --no-daemon "$TASK")
+echo "APK: $ROOT/android/app/build/outputs/apk/$FLAVOR/release/app-$FLAVOR-release.apk"

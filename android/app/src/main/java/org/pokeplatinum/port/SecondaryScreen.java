@@ -112,7 +112,14 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     }
 
     private Display pickDisplay() {
-        int ownId = ownDisplayId();
+        return lowerDisplay(displayManager, ownDisplayId());
+    }
+
+    /**
+     * The display for the lower screen: a physical panel other than ownId's and the main one, or null on a one-screen
+     * device. Also used by SinjohDS's launcher for its game list.
+     */
+    static Display lowerDisplay(DisplayManager displayManager, int ownId) {
         Display[] candidates = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
         if (candidates.length == 0) {
             // Some handhelds don't flag their second panel as a presentation display
@@ -211,6 +218,51 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             nativeLog(text);
         } catch (UnsatisfiedLinkError ignored) {
             // the native library isn't loaded yet
+        }
+    }
+
+    /**
+     * A window over its whole panel, without the system bars (a swipe shows them for a while): the game's on the top
+     * screen, the lower screen's, the SinjohDS picker's. Hiding the bars alone isn't enough: the window still left
+     * their space out (the Retroid Pocket Duo's 1280x960 lower panel gave the game 1280x912, so the 4:3 picture shrank,
+     * with black bars at its sides and a white band below; the Thor's top screen gave SDL 1920x970 of 1920x1080).
+     * Called again whenever the bars may have come back (focus changes, resume).
+     */
+    static void fillDisplay(Window window) {
+        if (window == null) {
+            return;
+        }
+        // Makes the window's decor if it has none yet (an activity's onCreate before setContentView): the insets
+        // controller below needs it (SinjohDS 5 crashed in the picker's onCreate without this)
+        window.getDecorView();
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK));
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        window.setAttributes(params);
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false);
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            //noinspection deprecation
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         }
     }
 
@@ -315,28 +367,13 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             frame.addView(surfaceView, new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             setContentView(frame);
-            hideSystemBars();
+            SecondaryScreen.fillDisplay(getWindow());
         }
 
-        private void hideSystemBars() {
-            Window window = getWindow();
-            if (window == null) {
-                return;
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.hide(WindowInsets.Type.systemBars());
-                    controller.setSystemBarsBehavior(
-                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                }
-            } else {
-                //noinspection deprecation
-                window.getDecorView().setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-            }
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            super.onWindowFocusChanged(hasFocus);
+            SecondaryScreen.fillDisplay(getWindow());
         }
 
         // The DS has one stylus: follow the first finger down until it lifts

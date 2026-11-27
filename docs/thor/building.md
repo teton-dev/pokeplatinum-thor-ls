@@ -13,7 +13,7 @@ bison, cmake, libpng and `arm-none-eabi-gcc` (for the asset scripts).
 ```sh
 make meson
 ANDROID_NDK_HOME=/path/to/ndk ./tools/android/build_apk.sh
-# -> android/app/build/outputs/apk/release/app-release.apk
+# -> android/app/build/outputs/apk/eterna/release/app-eterna-release.apk
 ```
 
 The script builds SDL2 and ENet for Android, compiles the game as `libmain.so` with

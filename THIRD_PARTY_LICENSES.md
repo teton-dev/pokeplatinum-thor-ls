@@ -44,5 +44,6 @@ this repository and its subprojects, so the build can be redone with a modified 
 | Art | Artist | Terms | Text |
 |---|---|---|---|
 | The player's back sprites in Gen 5 battles, Dawn (`gen5/art/sheets/trainer_dawn_fullspritesheet.png`) and Lucas (`gen5/art/sheets/trainer_lucas_fullspritesheet.png`), and the textures converted from them (`gen5/art/*_back.png`) | Dawn by PokemonBrendan, Lucas by tebited15 | Commissioned by this fork's owner and included with the owner's permission; not under the repository's license | [licenses/player-back-sprites.txt](licenses/player-back-sprites.txt) |
+| The DS cartridge in SinjohDS's game pickers (`android/app/src/sinjohds/assets/cart/cart.mesh`, converted by `tools/android/cart_mesh.py`) | ["Nintendo DS Cartridge"](https://skfb.ly/6T7QM) by [Pcwer](https://sketchfab.com/Pcwer) | [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): converted to the app's mesh format, recoloured dark grey, the game's icon drawn on its label, a square added on its back for text | [licenses/ds-cartridge-model.txt](licenses/ds-cartridge-model.txt) |
 
 The art shows Nintendo, Game Freak and Creatures' characters (see above).

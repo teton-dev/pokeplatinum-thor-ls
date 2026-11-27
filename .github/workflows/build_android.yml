@@ -97,7 +97,7 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: pokeplatinum-android
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/eterna/release/app-eterna-release.apk
 
       # The library before stripping: names the functions in a crash or a stuck report from this build
       # (src/port/stuck_report.c prints functions as offsets from StuckReport_Update; nm resolves them)
@@ -129,7 +129,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cp app-release.apk pokeplatinum-thor.apk
+          cp app-eterna-release.apk pokeplatinum-thor.apk
           gh release delete thor-android-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create thor-android-latest pokeplatinum-thor.apk \
             --prerelease \

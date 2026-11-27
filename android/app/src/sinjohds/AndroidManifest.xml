@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SinjohDS (docs/thor/dev/merge-apps.md): merged over src/main's manifest. The launcher opens the app; each engine's
+     activity runs in a process of its own (the two games' native libraries can't share one), with the values
+     PlatinumActivity reads from its <meta-data>. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Platinum: src/main's activity, no longer the launcher entry -->
+        <activity
+            android:name=".PlatinumActivity"
+            android:exported="false"
+            android:process=":platinum"
+            tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+            <meta-data android:name="org.pokeplatinum.port.engine.library" android:value="platinum" />
+            <meta-data android:name="org.pokeplatinum.port.engine.dataFolder" android:value="platinum" />
+        </activity>
+
+        <!-- HeartGold/SoulSilver: the same attributes as src/main's PlatinumActivity (keep them in step) -->
+        <activity
+            android:name=".HeartGoldActivity"
+            android:exported="false"
+            android:process=":heartgold"
+            android:launchMode="singleInstance"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:preferMinimalPostProcessing="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density">
+            <meta-data android:name="org.pokeplatinum.port.engine.library" android:value="heartgold" />
+            <meta-data android:name="org.pokeplatinum.port.engine.dataFolder" android:value="heartgold" />
+            <meta-data android:name="org.pokeplatinum.port.engine.linkLock" android:value="pokeheartgold-link" />
+        </activity>
+    </application>
+</manifest>

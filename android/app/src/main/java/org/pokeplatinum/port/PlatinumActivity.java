@@ -3,7 +3,10 @@ package org.pokeplatinum.port;
 import android.Manifest;
 import android.app.ActivityOptions;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -31,11 +34,16 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.List;
 
 /**
  * SDL activity hosting the game (libmain.so). Adds what the native side can't do alone:
  * the lower-screen Presentation on dual-screen devices, and importing the player's ROM
  * through the system file picker.
+ *
+ * The same file in Eterna (Platinum) and Goldenrod (HGSS). What differs per engine comes from the activity's
+ * {@code <meta-data>} in the manifest (see {@link #engineValue}), so SinjohDS can declare one activity per engine,
+ * each in its own process, with this class (or an empty subclass) behind both.
  */
 public class PlatinumActivity extends SDLActivity {
     private static final String TAG = "PlatinumActivity";
@@ -54,16 +62,48 @@ public class PlatinumActivity extends SDLActivity {
 
     /** The settings in Android's own views (libntr's pages, see NativeSettings). */
     private NativeSettings nativeSettings;
+    /** The cart over the game's picture while the game picker is on the lower screen, else null. */
+    private CartStage cartStage;
+
+    // Per-engine values, from the activity's <meta-data> (defaults: the one-game apps as they were)
+    /** The game's native library, without "lib" and ".so". */
+    private static final String META_LIBRARY = "org.pokeplatinum.port.engine.library";
+    /**
+     * This engine's folder inside the app's files directory (SinjohDS: "platinum", "heartgold"). Unset in the one-game
+     * apps, whose files stay directly in the files directory.
+     */
+    private static final String META_DATA_FOLDER = "org.pokeplatinum.port.engine.dataFolder";
+    /** Name of the Wi-Fi multicast lock held while Link play looks for devices. */
+    private static final String META_LINK_LOCK = "org.pokeplatinum.port.engine.linkLock";
+    /** Beside the engines' folders: files both engines use (the Black 2/White 2 import). */
+    private static final String SHARED_FOLDER = "shared";
+
+    private Bundle engineMetaData;
+
+    /** A per-engine value from this activity's manifest entry, or fallback when it has none. */
+    private String engineValue(String key, String fallback) {
+        if (engineMetaData == null) {
+            try {
+                ActivityInfo info = getPackageManager().getActivityInfo(getComponentName(), PackageManager.GET_META_DATA);
+                engineMetaData = info.metaData != null ? info.metaData : new Bundle();
+            } catch (PackageManager.NameNotFoundException e) {
+                engineMetaData = new Bundle();
+            }
+        }
+        String value = engineMetaData.getString(key);
+        return value != null && !value.isEmpty() ? value : fallback;
+    }
 
     @Override
     protected String[] getLibraries() {
-        return new String[] { "SDL2", "main" };
+        return new String[] { "SDL2", engineValue(META_LIBRARY, "main") };
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         moveToMainDisplay();
+        keepImmersive();
         preferSixtyHertz();
         installBundledFiles();
         secondaryScreen = new SecondaryScreen(this);
@@ -109,6 +149,8 @@ public class PlatinumActivity extends SDLActivity {
         if (show && secondaryScreen != null && secondaryScreen.hostOverlay(nativeSettings)) {
             return;
         }
+        // Over the game: the top screen is the settings' own now, not the picker's cart's
+        hidePickerCart();
         ViewGroup content = findViewById(android.R.id.content);
         if (nativeSettings.getParent() != content) {
             if (nativeSettings.getParent() instanceof ViewGroup) {
@@ -123,6 +165,83 @@ public class PlatinumActivity extends SDLActivity {
                 nativeSettings.setVisibility(View.GONE);
                 nativeSettings.setAlpha(1f);
             }
+        }
+    }
+
+    /**
+     * The game picker (NativeSettings) points at one of its games: with the picker on the lower screen, the top
+     * screen shows the games' carts, that one in the middle (CartStage). Nothing
+     * when the picker is over the game itself, or in an app built without the cart model.
+     */
+    void showPickerCarts(List<GameCart> carts, int chosen) {
+        if (nativeSettings == null || nativeSettings.getRootView() == getWindow().getDecorView()) {
+            return;
+        }
+        if (cartStage != null) {
+            cartStage.setCarts(carts, chosen);
+            return;
+        }
+        cartStage = CartStage.create(this, NativeSettings.BACKDROP);
+        if (cartStage == null) {
+            return;
+        }
+        // Above the game's own surface, under this window's views
+        cartStage.setZOrderMediaOverlay(true);
+        addContentView(cartStage, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+        cartStage.setCarts(carts, chosen);
+    }
+
+    /** The picker is gone: the cart's view goes with it (and its drawing: nothing of it runs during the game). */
+    void hidePickerCart() {
+        if (cartStage != null) {
+            if (cartStage.getParent() instanceof ViewGroup) {
+                ((ViewGroup) cartStage.getParent()).removeView(cartStage);
+            }
+            cartStage = null;
+        }
+    }
+
+    /**
+     * Asks the app's game picker to show itself even when it is set to start the last game right away: the settings'
+     * "Cartridges" (see openCartridges).
+     */
+    static final String EXTRA_CARTRIDGES = "org.pokeplatinum.port.cartridges";
+
+    /** The app's own launch entry when it is a game picker (SinjohDS's) and not this game itself, else null. */
+    private Intent cartridgesIntent() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch == null || launch.getComponent() == null
+                || launch.getComponent().getClassName().equals(getClass().getName())) {
+            return null;
+        }
+        return launch;
+    }
+
+    /** Whether the settings offer "Cartridges": the app has a game picker to go back to. */
+    boolean hasCartridges() {
+        return cartridgesIntent() != null;
+    }
+
+    /**
+     * The settings' "Cartridges": back to the app's game picker, on the main display. The game stays as it is behind
+     * it (paused, like behind any other app): choosing it again there brings it back where it was left, and choosing
+     * another game ends it (LauncherActivity.start).
+     */
+    void openCartridges() {
+        Intent launch = cartridgesIntent();
+        if (launch == null) {
+            return;
+        }
+        launch.putExtra(EXTRA_CARTRIDGES, true);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Bundle options = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            ? ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
+            : null;
+        try {
+            startActivity(launch, options);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Log.e(TAG, "Could not open the game picker", e);
         }
     }
 
@@ -152,23 +271,19 @@ public class PlatinumActivity extends SDLActivity {
     }
 
     /**
-     * SDL's immersive full screen (as SDLActivity sets it): focus moving between the settings' views and the game's
-     * brought the system bars back, which then took a strip off the bottom of the game.
+     * The whole top screen for the game (SecondaryScreen.fillDisplay), again whenever the bars may be back: SDL's own
+     * immersive mode still left the system bars' space out (1920x970 of the Thor's 1920x1080), and focus moving between
+     * the settings' views and the game's brought the bars back, which then took a strip off the bottom of the game.
      */
     private void keepImmersive() {
-        //noinspection deprecation
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                controller.setSystemBarsBehavior(
-                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                controller.hide(android.view.WindowInsets.Type.systemBars());
-            }
+        SecondaryScreen.fillDisplay(getWindow());
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            keepImmersive();
         }
     }
 
@@ -289,10 +404,66 @@ public class PlatinumActivity extends SDLActivity {
         super.onDestroy();
     }
 
-    /** Where libntr keeps the extracted ROM, saves and config files (its working directory). */
+    /** The app's own files directory: Android/data/<package>/files (internal storage if that's unavailable). */
+    private static File appFilesDirectory(Context context) {
+        File dir = context.getExternalFilesDir(null);
+        return dir != null ? dir : context.getFilesDir();
+    }
+
+    private File appFilesDirectory() {
+        return appFilesDirectory(this);
+    }
+
+    /**
+     * An engine's data directory (dataDirectory) as seen from outside its activity: SinjohDS's picker reads the games'
+     * icons and font from it. Only named here, never made.
+     */
+    static File engineDataDirectory(Context context, Class<? extends PlatinumActivity> engine) {
+        String folder = null;
+        try {
+            ActivityInfo info = context.getPackageManager().getActivityInfo(new ComponentName(context, engine),
+                PackageManager.GET_META_DATA);
+            folder = info.metaData != null ? info.metaData.getString(META_DATA_FOLDER) : null;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // Not an activity of this app: the files directory itself
+        }
+        File files = appFilesDirectory(context);
+        return folder == null || folder.isEmpty() ? files : new File(files, folder);
+    }
+
+    /** A folder in the app's files directory, made if missing. */
+    private File appFolder(String name) {
+        File dir = new File(appFilesDirectory(), name);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            Log.w(TAG, "Could not make " + dir);
+        }
+        return dir;
+    }
+
+    /**
+     * Where libntr keeps the extracted ROM, saves and config files (its working directory): the files directory, or
+     * this engine's folder in it. The one place that decides it: libntr asks for it at start (dataDirectoryPath).
+     */
     File dataDirectory() {
-        File dir = getExternalFilesDir(null);
-        return dir != null ? dir : getFilesDir();
+        String folder = engineValue(META_DATA_FOLDER, null);
+        return folder == null ? appFilesDirectory() : appFolder(folder);
+    }
+
+    /** Files both engines use: "shared" beside the engines' folders, or the data directory in a one-game app. */
+    File sharedDirectory() {
+        return engineValue(META_DATA_FOLDER, null) == null ? appFilesDirectory() : appFolder(SHARED_FOLDER);
+    }
+
+    /** Called from native code (sim_android.cpp, at start): the directory to work in. */
+    @SuppressWarnings("unused")
+    public String dataDirectoryPath() {
+        return dataDirectory().getAbsolutePath();
+    }
+
+    /** Called from native code (sim_android.cpp, at start): see sharedDirectory. */
+    @SuppressWarnings("unused")
+    public String sharedDirectoryPath() {
+        return sharedDirectory().getAbsolutePath();
     }
 
     /**
@@ -312,10 +483,6 @@ public class PlatinumActivity extends SDLActivity {
         }
     }
 
-    /**
-     * Called from native code (sim_carts.cpp) after switching to another game: start the
-     * app again in a fresh process, which then enters that game's directory.
-     */
     /** Called from native code (the pacing watchdog, SDL thread): see SecondaryScreen.unstick. */
     @SuppressWarnings("unused")
     public void unstickDisplays(int step) {
@@ -326,13 +493,16 @@ public class PlatinumActivity extends SDLActivity {
         });
     }
 
+    /**
+     * Called from native code (sim_carts.cpp) after switching to another game: start this activity again in a fresh
+     * process, which then enters that game's directory. This activity rather than the app's launcher entry, which in
+     * SinjohDS is the launcher, not the same engine.
+     */
     @SuppressWarnings("unused")
     public void restartApp() {
-        Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (intent != null) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-            startActivity(intent);
-        }
+        Intent intent = new Intent(this, getClass());
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
         Runtime.getRuntime().exit(0);
     }
 
@@ -373,7 +543,7 @@ public class PlatinumActivity extends SDLActivity {
         });
     }
 
-    /** Game code (header bytes 0x0C-0x0F) the ROMs copied from a picked folder must have. */
+    /** Game codes (header bytes 0x0C-0x0F; comma-separated, "IPKE,IPGE") the ROMs copied from a picked folder may have. */
     private String folderGameCode;
 
     /**
@@ -428,8 +598,16 @@ public class PlatinumActivity extends SDLActivity {
                 }
                 read += count;
             }
-            return read == header.length
-                && new String(header, 12, 4, java.nio.charset.StandardCharsets.US_ASCII).equals(folderGameCode);
+            if (read != header.length) {
+                return false;
+            }
+            String code = new String(header, 12, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            for (String accepted : folderGameCode.split(",")) {
+                if (accepted.trim().equals(code)) {
+                    return true;
+                }
+            }
+            return false;
         } catch (IOException | RuntimeException e) {
             return false;
         }
@@ -686,7 +864,7 @@ public class PlatinumActivity extends SDLActivity {
                     if (wifi == null) {
                         return;
                     }
-                    lanSearchLock = wifi.createMulticastLock("pokeplatinum-link");
+                    lanSearchLock = wifi.createMulticastLock(engineValue(META_LINK_LOCK, "pokeplatinum-link"));
                     lanSearchLock.setReferenceCounted(false);
                 }
                 lanSearchLock.acquire();
@@ -858,7 +1036,7 @@ public class PlatinumActivity extends SDLActivity {
             return;
         }
 
-        // Copy off the UI thread: a Platinum ROM is 128 MB
+        // Copy off the UI thread: a ROM is 128 MB
         new Thread(() -> {
             File target = new File(dataDirectory(), "import.nds");
             try (InputStream in = getContentResolver().openInputStream(uri);

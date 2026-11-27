@@ -1,0 +1,15 @@
+The DS cartridge shown in SinjohDS's game pickers
+==================================================
+
+"Nintendo DS Cartridge" (https://skfb.ly/6T7QM) by Pcwer is licensed under Creative Commons Attribution
+(http://creativecommons.org/licenses/by/4.0/).
+
+Source: https://sketchfab.com/3d-models/nintendo-ds-cartridge-364e487e31fd4135b6c6941a0ffaba82
+Creator: Pcwer (https://sketchfab.com/Pcwer)
+
+Changes made for this app (tools/android/cart_mesh.py): the model was converted from glTF to the app's own mesh
+format (android/app/src/sinjohds/assets/cart/cart.mesh), centred, scaled and turned upright. Its black plastic was
+lightened to dark grey so that it shows on a dark background. Its label is drawn with the icon of the player's own
+game, read from the player's ROM when the app runs. A flat square was added over its back, on which the app draws
+its own name, a part number and the game's code. No warranty is given by the creator, and the creator does not
+endorse this app.

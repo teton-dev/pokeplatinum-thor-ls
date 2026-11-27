@@ -1,0 +1,124 @@
+--- a/include/simulator/sim_android.h
++++ b/include/simulator/sim_android.h
+@@ -8,9 +8,14 @@
+ #endif
+ 
+ // First thing called from SDL_main: logcat logging, SDL hints, and chdir into the
+-// app's files directory (where the extracted ROM, saves and configs live).
++// app's files directory (where the extracted ROM, saves and configs live), or the folder
++// the activity names instead (PlatinumActivity.dataDirectoryPath: SinjohDS's engine folders).
+ void SIM_Android_Init(void);
+ 
++// The folder for files both engines of SinjohDS use (PlatinumActivity.sharedDirectoryPath),
++// or "" when the activity names none. Set by SIM_Android_Init.
++const char *SIM_Android_SharedDir(void);
++
+ // Opens the system file picker so the player can choose their .nds file. The Java side
+ // copies it into the files directory and reports back.
+ void SIM_Android_RequestRomImport(void);
+--- a/include/simulator/sim_carts.h
++++ b/include/simulator/sim_carts.h
+@@ -107,6 +107,11 @@
+ // Settings file in the data directory, whichever game is running
+ const char *SIM_SettingsPath(const char *fileName);
+ 
++// A file both engines of SinjohDS use (Android: the activity's shared folder, beside the
++// engines' data directories). Anywhere else, and in the one-game apps, the same as
++// SIM_SettingsPath. Untrusted names are the caller's to check.
++const char *SIM_SharedPath(const char *fileName);
++
+ int SIM_Carts_List(SIM_Cart carts[SIM_CARTS_MAX]);
+ const SIM_Cart *SIM_Carts_Current(void);
+ BOOL SIM_Carts_AskAtLaunch(void);
+--- a/libraries/sim/src/sim_android.cpp
++++ b/libraries/sim/src/sim_android.cpp
+@@ -86,6 +86,39 @@
+ std::mutex sImportLock;
+ std::string sImportedPath;
+ 
++// The folder for files both engines use (SIM_Android_SharedDir); set once by SIM_Android_Init
++std::string sSharedDir;
++
++// A String the activity returns from a method without arguments ("" if it has no such method or returns null)
++std::string ActivityString(const char *name) {
++  std::string result;
++  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
++  jobject activity = (jobject)SDL_AndroidGetActivity();
++  if (env == nullptr || activity == nullptr) {
++    return result;
++  }
++  jclass activityClass = env->GetObjectClass(activity);
++  jmethodID method = env->GetMethodID(activityClass, name, "()Ljava/lang/String;");
++  if (method != nullptr) {
++    jstring value = (jstring)env->CallObjectMethod(activity, method);
++    if (env->ExceptionCheck()) {
++      env->ExceptionClear();
++    } else if (value != nullptr) {
++      const char *chars = env->GetStringUTFChars(value, nullptr);
++      if (chars != nullptr) {
++        result = chars;
++        env->ReleaseStringUTFChars(value, chars);
++      }
++      env->DeleteLocalRef(value);
++    }
++  } else {
++    env->ExceptionClear();
++  }
++  env->DeleteLocalRef(activityClass);
++  env->DeleteLocalRef(activity);
++  return result;
++}
++
+ } // namespace
+ 
+ extern "C" void SIM_Android_Init(void) {
+@@ -106,7 +139,12 @@
+ 
+   // All game files (extracted ROM, saves, configs) live in the app's external files
+   // directory: Android/data/<package>/files. Relative paths in libntr resolve there.
+-  const char *dataDir = SDL_AndroidGetExternalStoragePath();
++  // The activity decides (PlatinumActivity.dataDirectoryPath): in SinjohDS that is the
++  // engine's folder in there; SDL's paths only if it can't say.
++  static std::string sDataDir;
++  sDataDir = ActivityString("dataDirectoryPath");
++  sSharedDir = ActivityString("sharedDirectoryPath");
++  const char *dataDir = !sDataDir.empty() ? sDataDir.c_str() : SDL_AndroidGetExternalStoragePath();
+   if (dataDir == nullptr) {
+     dataDir = SDL_AndroidGetInternalStoragePath();
+   }
+@@ -122,6 +160,10 @@
+   }
+ }
+ 
++extern "C" const char *SIM_Android_SharedDir(void) {
++  return sSharedDir.c_str();
++}
++
+ // --- CPU speed ------------------------------------------------------------------------
+ 
+ namespace {
+--- a/libraries/sim/src/sim_carts.cpp
++++ b/libraries/sim/src/sim_carts.cpp
+@@ -391,6 +391,22 @@
+   return path.c_str();
+ }
+ 
++extern "C" const char *SIM_SharedPath(const char *fileName) {
++#ifdef SDK_BUILD_ANDROID
++  const char *shared = SIM_Android_SharedDir();
++  if (shared[0] != '\0') {
++    // The same small ring as SIM_SettingsPath, for the same reason
++    static std::string sPaths[8];
++    static int sNext = 0;
++    std::string &path = sPaths[sNext];
++    sNext = (sNext + 1) % 8;
++    path = std::string(shared) + "/" + fileName;
++    return path.c_str();
++  }
++#endif
++  return SIM_SettingsPath(fileName);
++}
++
+ extern "C" void SIM_Carts_SetArgs(int argc, char **argv) {
+   sArgc = argc;
+   sArgv = argv;

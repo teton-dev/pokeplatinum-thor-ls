@@ -36,7 +36,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +62,7 @@ public class NativeSettings extends FrameLayout {
     static native void nativeEvent(String event);
 
     // Colors (the accent is the app's own, R.color.settings_accent)
-    private static final int BACKDROP = 0xFF0D1116;
+    static final int BACKDROP = 0xFF0D1116;
     private static final int RAIL = 0xFF121820;
     private static final int CARD = 0xFF1B222C;
     private static final int CARD_FOCUSED = 0xFF263140;
@@ -86,6 +88,17 @@ public class NativeSettings extends FrameLayout {
     private final TextView backArrow;
     /** A carts screen (renderScreen) is showing instead of a page. */
     private boolean screenMode;
+
+    // The game picker's extras (see setPickerMode)
+    /** The title libntr's sim_carts.cpp gives the game picker (DrawPicker): how that screen is told from the others. */
+    private static final String PICKER_SCREEN = "Choose a game";
+    private final FrameLayout pickerFooter;
+    private boolean pickerMode;
+    private GameFont pickerFont;
+    private List<GameCart> pickerCarts = new ArrayList<>();
+    /** The game the picker points at (the focused card's, at first the one played last). */
+    private GameCart pickerCart;
+    private View pickerVersion;
     private final ScrollView pageScroll;
     private final LinearLayout column;
 
@@ -144,6 +157,21 @@ public class NativeSettings extends FrameLayout {
         TextView sub = text("Settings", 14, accent, true);
         sub.setPadding(0, 0, 0, dp(14));
         rail.addView(sub);
+        if (activity.hasCartridges()) {
+            // An app with a game picker of its own (SinjohDS): the way back to it, above the pages
+            TextView cartridges = text("Cartridges", 17, TEXT, true);
+            cartridges.setPadding(dp(16), dp(10), dp(12), dp(10));
+            cartridges.setBackground(railBackground());
+            cartridges.setFocusable(true);
+            cartridges.setOnClickListener(v -> {
+                nativeEvent("close");
+                activity.openCartridges();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+                LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(10);
+            rail.addView(cartridges, lp);
+        }
         railScroll = new ScrollView(themed);
         railScroll.setVerticalScrollBarEnabled(false);
         railList = new LinearLayout(themed);
@@ -197,6 +225,11 @@ public class NativeSettings extends FrameLayout {
             }
         });
         pane.addView(pageScroll, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        pickerFooter = new FrameLayout(themed);
+        int margin = dp(PickerLabels.MARGIN_DP);
+        pickerFooter.setPadding(margin, dp(6), margin, margin);
+        pickerFooter.setVisibility(GONE);
+        pane.addView(pickerFooter, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         root.addView(pane, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
     }
 
@@ -254,6 +287,7 @@ public class NativeSettings extends FrameLayout {
         open = false;
         capturing = false;
         screenMode = false;
+        setPickerMode(false);
         animate().alpha(0f).setDuration(90).withEndAction(() -> {
             if (!open) {
                 setVisibility(GONE);
@@ -280,6 +314,7 @@ public class NativeSettings extends FrameLayout {
         backArrow.setVisibility(screen.optBoolean("back", true) ? VISIBLE : GONE);
         pageTitle.setText(screen.optString("title"));
         pageSummary.setVisibility(GONE);
+        setPickerMode(PICKER_SCREEN.equals(screen.optString("title")));
 
         JSONArray items = next.getJSONArray("items");
         String newItemsKey = structure(items);
@@ -292,7 +327,10 @@ public class NativeSettings extends FrameLayout {
                 pageScroll.scrollTo(0, 0);
                 focusDefault(next.optLong("focus"));
             } else if (focused != 0 && focusables.containsKey(focused)) {
-                focusables.get(focused).requestFocus();
+                takeFocus(focusables.get(focused), View.FOCUS_DOWN);
+            }
+            if (pickerMode) {
+                bindPickerCards(items);
             }
         } else {
             for (int i = 0; i < binders.size(); i++) {
@@ -305,6 +343,82 @@ public class NativeSettings extends FrameLayout {
         gen = newGen;
     }
 
+    /**
+     * The game picker's extras: the app's name and version in the bottom-left corner, the version of the game it
+     * points at in the bottom-right one (in the game's own font, read from the extracted ROM), and that game's cart
+     * on the top screen when the picker is on the lower one (PlatinumActivity.showPickerCart).
+     */
+    private void setPickerMode(boolean on) {
+        if (on == pickerMode) {
+            return;
+        }
+        pickerMode = on;
+        pickerCart = null;
+        pickerVersion = null;
+        pickerFooter.removeAllViews();
+        pickerFooter.setVisibility(on ? VISIBLE : GONE);
+        if (!on) {
+            activity.hidePickerCart();
+            return;
+        }
+        pickerCarts = GameCart.list(activity.dataDirectory());
+        // Any of this engine's games has the font: the first that does
+        File[] folders = new File[pickerCarts.size()];
+        for (int i = 0; i < folders.length; i++) {
+            folders[i] = pickerCarts.get(i).folder;
+        }
+        pickerFont = GameFont.load(folders);
+        pickerFooter.addView(PickerLabels.brand(getContext(), pickerFont), new LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
+    }
+
+    /** Each of the picker's cards shows its game's version and cart when the focus reaches it. */
+    private void bindPickerCards(JSONArray items) throws JSONException {
+        List<String> titles = new ArrayList<>();
+        GameCart first = null;
+        GameCart chosen = null;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            if (!"card".equals(item.optString("t"))) {
+                continue;
+            }
+            String title = item.optString("title");
+            GameCart cart = GameCart.forCard(pickerCarts, title, titles.size(), Collections.frequency(titles, title));
+            titles.add(title);
+            View card = focusables.get(item.optLong("id"));
+            if (card == null || cart == null) {
+                continue;
+            }
+            card.setOnFocusChangeListener((v, has) -> {
+                if (has) {
+                    showPickerCart(cart);
+                }
+            });
+            // The focused card's game, or before anything is focused the one played last (the selected card)
+            if (card.isFocused() || (chosen == null && item.optBoolean("sel"))) {
+                chosen = cart;
+            }
+            if (first == null) {
+                first = cart;
+            }
+        }
+        showPickerCart(chosen != null ? chosen : first);
+    }
+
+    private void showPickerCart(GameCart cart) {
+        if (cart == null || cart == pickerCart || !pickerMode) {
+            return;
+        }
+        pickerCart = cart;
+        if (pickerVersion != null) {
+            pickerFooter.removeView(pickerVersion);
+        }
+        pickerVersion = PickerLabels.version(getContext(), pickerFont, cart);
+        pickerFooter.addView(pickerVersion, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.END));
+        activity.showPickerCarts(pickerCarts, pickerCarts.indexOf(cart));
+    }
+
     private void render(JSONObject next) throws JSONException {
         JSONObject screen = next.optJSONObject("screen");
         if (screen != null) {
@@ -314,6 +428,7 @@ public class NativeSettings extends FrameLayout {
         if (screenMode) {
             // Back to the settings' pages: everything is built again
             screenMode = false;
+            setPickerMode(false);
             itemsKey = "";
             pagesKey = "";
             gen = -1;
@@ -378,7 +493,7 @@ public class NativeSettings extends FrameLayout {
                     focusDefault(next.optLong("focus"));
                 }
             } else if (focused != 0 && focusables.containsKey(focused)) {
-                focusables.get(focused).requestFocus();
+                takeFocus(focusables.get(focused), View.FOCUS_DOWN);
             }
         } else {
             for (int i = 0; i < binders.size(); i++) {
@@ -415,7 +530,7 @@ public class NativeSettings extends FrameLayout {
             row.setOnClickListener(v -> {
                 nativeEvent("page " + index);
                 if (!wide()) {
-                    pageScroll.requestFocus();
+                    takeFocus(pageScroll, View.FOCUS_DOWN);
                 }
             });
             // With the pad, the page follows the cursor (wide screens)
@@ -1006,11 +1121,28 @@ public class NativeSettings extends FrameLayout {
         case KeyEvent.KEYCODE_DPAD_DOWN:
         case KeyEvent.KEYCODE_DPAD_LEFT:
         case KeyEvent.KEYCODE_DPAD_RIGHT:
-            if (findFocus() == null && down) {
-                focusRail(page);
+        {
+            View focused = findFocus();
+            if (focused == null) {
+                if (down) {
+                    focusStart();
+                }
                 return true;
             }
-            return false;
+            if (hasWindowFocus()) {
+                return false; // the window this is in moves the focus (and a slider takes left and right)
+            }
+            // On the lower screen the keys come here, not to the window the views are in: do as that window would
+            if (focused.dispatchKeyEvent(event)) {
+                return true;
+            }
+            if (down) {
+                moveFocus(code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP
+                    : code == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                    : code == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : View.FOCUS_RIGHT);
+            }
+            return true;
+        }
         default:
             // Start, Select, X, Y... do nothing here, and don't reach the game
             return (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
@@ -1052,15 +1184,7 @@ public class NativeSettings extends FrameLayout {
         } else if (direction != stickDirection || now >= stickNextAt) {
             stickNextAt = now + (direction != stickDirection ? 320 : 110);
             stickDirection = direction;
-            View focused = findFocus();
-            if (focused == null) {
-                focusRail(page);
-            } else {
-                View next = focused.focusSearch(direction);
-                if (next != null) {
-                    next.requestFocus(direction);
-                }
-            }
+            moveFocus(direction);
         }
         return true;
     }
@@ -1069,7 +1193,40 @@ public class NativeSettings extends FrameLayout {
 
     private void focusRail(int index) {
         if (index >= 0 && index < railRows.size() && rail.getVisibility() == VISIBLE) {
-            railRows.get(index).requestFocus();
+            takeFocus(railRows.get(index), View.FOCUS_DOWN);
+        }
+    }
+
+    /** The pad's first press with nothing focused: the list of pages, or the page's first row (a screen without them). */
+    private void focusStart() {
+        focusRail(page);
+        if (findFocus() == null) {
+            focusDefault(0);
+        }
+    }
+
+    /**
+     * Gives a view the focus. On the lower screen (SecondaryScreen's window never takes the keys, so its panel stays
+     * in touch mode) a plain requestFocus failed and the D-pad and A found nothing focused: leave touch mode there.
+     */
+    private void takeFocus(View view, int direction) {
+        if (hasWindowFocus()) {
+            view.requestFocus(direction);
+        } else {
+            view.requestFocusFromTouch();
+        }
+    }
+
+    /** One step of the D-pad or the stick, as a window with the keys would take it. */
+    private void moveFocus(int direction) {
+        View focused = findFocus();
+        if (focused == null) {
+            focusStart();
+            return;
+        }
+        View next = focused.focusSearch(direction);
+        if (next != null) {
+            takeFocus(next, direction);
         }
     }
 
@@ -1079,7 +1236,7 @@ public class NativeSettings extends FrameLayout {
             target = firstFocusable(column);
         }
         if (target != null) {
-            target.requestFocus();
+            takeFocus(target, View.FOCUS_DOWN);
         }
     }
 

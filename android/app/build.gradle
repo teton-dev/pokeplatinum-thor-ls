@@ -22,6 +22,26 @@ android {
         }
     }
 
+    // eterna: Platinum alone (libmain.so), the app as it has always been.
+    // sinjohds: Platinum and HeartGold/SoulSilver in one app (docs/thor/dev/merge-apps.md): a launcher and one game
+    // activity per engine, each in its own process with its own library (libplatinum.so, libheartgold.so).
+    // tools/android/build_apk.sh picks the flavour (HEARTGOLD_LIB=... builds sinjohds) and puts each flavour's
+    // libraries in src/<flavour>/jniLibs.
+    flavorDimensions = ['app']
+    productFlavors {
+        eterna {
+            dimension 'app'
+        }
+        sinjohds {
+            dimension 'app'
+            // Until its saves move into files/platinum (M5), SinjohDS installs beside Eterna rather than over it
+            applicationIdSuffix '.sinjohds'
+            // SinjohDS's own release number, shown in its pickers' corner (PickerLabels reads it back from the
+            // package): the one place it is written
+            versionName '1.0.0'
+        }
+    }
+
     signingConfigs {
         // A fixed key so every CI build can be installed over the previous one.
         // Uninstalling would delete Android/data/app.eterna (and your saves).
