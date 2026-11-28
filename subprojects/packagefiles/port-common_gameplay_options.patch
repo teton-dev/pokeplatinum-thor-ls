@@ -1,0 +1,69 @@
+diff --git a/include/port/gameplay_options.h b/include/port/gameplay_options.h
+new file mode 100644
+--- /dev/null
++++ b/include/port/gameplay_options.h
+@@ -0,0 +1,64 @@
++#ifndef PORT_COMMON_GAMEPLAY_OPTIONS_H
++#define PORT_COMMON_GAMEPLAY_OPTIONS_H
++
++// Gameplay options of both games (Settings > Gameplay): instant text, instant battle bars, field moves without HMs,
++// "Use another Repel?", the Exp. Share for the whole party and the game clock's offset. The game-neutral part: the
++// options' words and the clock's arithmetic. Header only; each game keeps its own settings file and hooks.
++
++#include <stdio.h>
++#include <time.h>
++
++#define PORT_SETTINGS_INSTANT_TEXT "Instant text"
++#define PORT_SETTINGS_INSTANT_TEXT_HELP "Messages appear all at once."
++#define PORT_SETTINGS_INSTANT_BARS "Instant HP and EXP bars"
++#define PORT_SETTINGS_INSTANT_BARS_HELP "Battle bars jump instead of sliding."
++#define PORT_SETTINGS_HM_FREE "Field moves without HMs"
++#define PORT_SETTINGS_HM_FREE_HELP "With the HM and its badge, no need to teach the move."
++// The longer explanation; moves: the game's HM moves, as "Cut, Fly, ... and Defog"
++#define PORT_SETTINGS_HM_FREE_INFO(moves)                                                                             \
++    moves ": a Pokemon that could learn the move does it. Fly and the others show in that Pokemon's menu."
++#define PORT_SETTINGS_REPEL_PROMPT "Use another Repel?"
++#define PORT_SETTINGS_REPEL_PROMPT_HELP "Asks when one wears off: the same kind, or your weakest."
++#define PORT_SETTINGS_EXP_SHARE_ALL "Exp. Share for the whole party"
++#define PORT_SETTINGS_EXP_SHARE_ALL_HELP "As in X and Y: battlers get full EXP, the rest half."
++
++// --- The game clock ----------------------------------------------------------------------------------------------
++
++// The game's clock runs this far ahead of the device's (libntr's SIM_SetClockOffset, in seconds)
++#define PORT_SETTINGS_SECTION_CLOCK "Clock"
++#define PORT_SETTINGS_CLOCK_HOURS "Hours ahead"
++#define PORT_SETTINGS_CLOCK_DAYS "Days ahead"
++#define PORT_CLOCK_MAX_HOURS 23
++#define PORT_CLOCK_MAX_DAYS 6
++
++static inline void PortClock_Split(int offsetMinutes, int *days, int *hours)
++{
++    *days = offsetMinutes / (24 * 60);
++    *hours = (offsetMinutes - *days * 24 * 60) / 60;
++}
++
++static inline int PortClock_Join(int days, int hours)
++{
++    return days * 24 * 60 + hours * 60;
++}
++
++// "Game clock: Monday 14:05 (day)": what the game sees with this offset. The parts of the day are Gen 4's
++// (Platinum's TimeOfDayForHour, HGSS's GF_RTC_GetTimeOfDayByHour: the same hours)
++static inline void PortClock_Describe(char *out, size_t size, long long offsetSeconds)
++{
++    const time_t now = time(NULL) + (time_t)offsetSeconds;
++    const struct tm *local = localtime(&now);
++    if (local == NULL) {
++        out[0] = '\0';
++        return;
++    }
++    static const char *const kDays[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
++        "Saturday" };
++    const int hour = local->tm_hour;
++    const char *part = hour < 4 ? "late night" : hour < 10 ? "morning" : hour < 17 ? "day" : hour < 20 ? "evening"
++                                                                                                       : "night";
++    snprintf(out, size, "Game clock: %s %02d:%02d (%s)%s", kDays[local->tm_wday], hour, local->tm_min, part,
++        offsetSeconds == 0 ? ", the device's time" : "");
++}
++
++#endif // PORT_COMMON_GAMEPLAY_OPTIONS_H

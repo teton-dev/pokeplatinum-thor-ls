@@ -1,0 +1,35 @@
+# Gen 5 screens: taking a held item in BW2's party list puts it in Platinum's bag. From the turtwig fixture: Turtwig
+# holds a Potion and the bag has two; X > POKEMON (BW2's list), Turtwig's ITEM > TAKE. The log's party lines show the
+# held item and the bag's Potions before (17, 2) and after (0, 3).
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_take_bag.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+item 17 2
+hold 17
+party
+press X
+wait 40
+press A
+wait 300
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+press DOWN
+wait 10
+press A
+wait 200
+shot gen5-taken
+press A
+wait 100
+mash B for 200
+wait 120
+party
+exit 0

@@ -123,6 +123,10 @@ void Gen5_G3DReproject(void);
 // always-critical moves' (btl_server_flow.c's), and whether a ball at the wild Pokemon of this personality is
 // knocked back (btl_server_flow_sub.c's)
 u32 Gen5_PortCapExp(u16 species, u16 form, u32 current, u32 exp);
+// The training rules (Gen5Battle's expMultiplier and noEVs): the EXP before the cap, and no EVs gained
+// (btl_server_flow_sub.c's patch)
+u32 Gen5_PortScaleExp(u32 exp);
+BOOL Gen5_PortNoEVs(void);
 BOOL Gen5_PortCritGuard(void);
 // Nuzlocke mode's dead Pokémon (the player's, by personality), drawn in gray in the party list (b_plist_obj.c's
 // patch): gray copies of the three icon palettes at iconSlot into graySlot, on the sub screen

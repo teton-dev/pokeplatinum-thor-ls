@@ -1,0 +1,12 @@
+--- a/src/gfl/net.c
++++ b/src/gfl/net.c
+@@ -593,7 +593,8 @@
+ // Allocates 32-byte aligned memory, keeping the allocation just before it for GFL_NetFreeAligned32
+ void *allocConfigDSSoftwareFeature(HeapID heapId, u32 size, const char *file, u16 line) {
+     void *mem = GFL_HeapAllocate(heapId, ((size + sizeof(void *) + 32) & ~31) + 32, TRUE, file, line);
+-    void **aligned = (void **)(((u32)mem + 32) & ~31);
++    // The port: the address as a pointer-sized integer (a u32 cut it to 32 bits on 64-bit builds)
++    void **aligned = (void **)(((uptr)mem + 32) & ~(uptr)31);
+ 
+     aligned[-1] = mem;
+     return aligned;

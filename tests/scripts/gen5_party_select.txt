@@ -1,0 +1,19 @@
+# Gen 5 screens: "choose a Pokemon" (Platinum's PARTY_MENU_MODE_SELECT_NO_PROMPT, as scripts use it) in BW2's party
+# list. From the turtwig fixture with a Bidoof given: the second Pokemon is picked (the log: the list ends with index 1).
+# The test command opens it with no script behind it, so the field isn't restored after it (as for Platinum's own
+# menu): the test ends there. Needs the BW2 import in the data folder.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_select.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+give 399 5
+app party
+wait 300
+shot gen5-select
+press RIGHT
+wait 20
+press A
+wait 200
+shot gen5-picked
+exit 0

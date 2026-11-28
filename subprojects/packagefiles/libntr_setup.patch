@@ -1,0 +1,124 @@
+--- a/include/simulator/sim_android.h
++++ b/include/simulator/sim_android.h
+@@ -27,6 +27,10 @@
+ // Restarts the app (a fresh process): used to switch to another game
+ void SIM_Android_RestartApp(void);
+ 
++// Copies the ROM at path into the player's ROMs folder as name (the activity's saveRomCopy: SinjohDS, where the
++// setup screen was given that folder). Nothing there is overwritten. FALSE: no folder, or it couldn't be written
++int SIM_Android_SaveRomCopy(const char *path, const char *name);
++
+ // CPU speed. Called on the game's thread: it moves to the fastest cores, and the system
+ // is told how long each frame's work may take (performance hints, Android 13+), so the
+ // frame limiter's sleeps don't make it look like a light load to be parked on the slow
+--- a/libraries/sim/src/sim_android.cpp
++++ b/libraries/sim/src/sim_android.cpp
+@@ -313,6 +313,32 @@
+   exit(0);
+ }
+ 
++extern "C" int SIM_Android_SaveRomCopy(const char *path, const char *name) {
++  // Also called from worker threads: SDL attaches them to the VM
++  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
++  jobject activity = (jobject)SDL_AndroidGetActivity();
++  if (env == nullptr || activity == nullptr) {
++    return 0;
++  }
++  jclass activityClass = env->GetObjectClass(activity);
++  jmethodID method = env->GetMethodID(activityClass, "saveRomCopy", "(Ljava/lang/String;Ljava/lang/String;)Z");
++  jboolean saved = JNI_FALSE;
++  if (method != nullptr) {
++    jstring jpath = env->NewStringUTF(path);
++    jstring jname = env->NewStringUTF(name);
++    saved = env->CallBooleanMethod(activity, method, jpath, jname);
++    env->DeleteLocalRef(jpath);
++    env->DeleteLocalRef(jname);
++  }
++  if (env->ExceptionCheck()) {
++    env->ExceptionClear();
++    saved = JNI_FALSE;
++  }
++  env->DeleteLocalRef(activityClass);
++  env->DeleteLocalRef(activity);
++  return saved ? 1 : 0;
++}
++
+ extern "C" int SIM_Android_PollRomImport(char *pathOut, size_t pathOutSize) {
+   switch (sImportState.load()) {
+   case IMPORT_DONE: {
+--- a/libraries/sim/src/sim_carts_add.cpp
++++ b/libraries/sim/src/sim_carts_add.cpp
+@@ -35,6 +35,9 @@
+ #include <vector>
+ 
+ #include "nds-extract.hpp"
++#ifdef SDK_BUILD_ANDROID
++#include "simulator/sim_android.h"
++#endif
+ #include "sim_carts_internal.hpp"
+ 
+ namespace fs = std::filesystem;
+@@ -1109,6 +1112,7 @@
+   bool versionsAdded = false; // versions added to a game already there (id)
+   std::string installed;      // that game's own version
+   std::string warning;        // unknown ROM or patches, or what the game said about itself (SIM_Prj_CartWarning)
++  bool romSaved = false;      // a copy of the patched ROM went to the player's ROMs folder
+ };
+ 
+ // What the randomizer is to do with the new game (the game's SIM_Prj_Randomize)
+@@ -1170,6 +1174,14 @@
+   std::error_code error;
+   fs::create_directories(CartDir(id), error);
+   int result = error ? -1 : SIM_NDSExtractTo(path, CartDir(id));
++#ifdef SDK_BUILD_ANDROID
++  if (result == 0 && !temp.empty()) {
++    // The patched ROM also goes to the player's ROMs folder, named after its patches; the game is added either way
++    SetStep("Saving a copy to your ROMs folder...", -1.0f);
++    const std::string name = (info.empty() ? std::string("Patched game") : info) + ".nds";
++    built.romSaved = SIM_Android_SaveRomCopy(temp.c_str(), name.c_str()) != 0;
++  }
++#endif
+   if (!temp.empty()) {
+     remove(temp.c_str());
+   }
+@@ -1459,6 +1471,7 @@
+ std::string sAddedName;
+ std::string sAddedInfo;
+ std::string sAddedWarning; // the ROM, the patches or the game itself (SIM_Prj_CartWarning)
++bool sAddedRomSaved = false;
+ 
+ void ClearImports() {
+   RemoveIfImported(sFolder);
+@@ -1593,6 +1606,7 @@
+   sAddedName = cart.name;
+   sAddedInfo = built.info;
+   sAddedWarning = built.warning;
++  sAddedRomSaved = built.romSaved;
+   char gameWarning[512];
+   if (SIM_Prj_CartWarning(CartDir(built.id).c_str(), gameWarning, sizeof(gameWarning))) {
+     sAddedWarning += (sAddedWarning.empty() ? "" : "\n") + std::string(gameWarning);
+@@ -1728,6 +1742,9 @@
+   if (!sAddedWarning.empty()) {
+     Status(sAddedWarning.c_str(), true);
+   }
++  if (sAddedRomSaved) {
++    Note("The patched ROM was also saved to your ROMs folder.");
++  }
+   if (!sAddedInfo.empty()) {
+     Note(("Patches: " + sAddedInfo).c_str());
+   }
+@@ -2059,6 +2076,14 @@
+   sRandomize = false;
+   sSeed = 0;
+   sRandomOptions.clear();
++  // The app's game picker left the player's base ROM: straight to choosing its patches
++  std::error_code error;
++  for (const auto &entry : fs::directory_iterator(BaseDir() + "/imports/base", error)) {
++    sRom = entry.path().string();
++    sChain.clear();
++    sMode = Mode::FILES;
++    break;
++  }
+ }
+ 
+ void AddBack() {

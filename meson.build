@@ -405,8 +405,10 @@ gen5_includes = []
 gen5_objects = []
 gen5_cpp_args = []
 if (build_target != 'arm' and get_option('pokebw2') != '')
-    gen5_includes = include_directories('gen5/api')
+    gen5_includes = gen5_game_includes
     gen5_objects = [gen5_battle_prefixed]
+    # The Gen 5 screens' game side, shared with the HGSS port (gen5/game/)
+    pokeplatinum_c += [gen5_game_c, gen5_game_cpp]
     pokeplatinum_args += '-DGEN5_BATTLES'
     gen5_cpp_args += '-DGEN5_BATTLES'
 endif

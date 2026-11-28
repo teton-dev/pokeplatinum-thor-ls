@@ -1,0 +1,29 @@
+# A Master Ball in Platinum's own engine: the catch math must not read before its table of ball modifiers (that read
+# gave 0 in some builds, a division by zero on x86). The Starly is caught: the "[test] party" line has it. From
+# nuz-normal (any save in front of grass works: the battle is the test command's):
+#
+#   tools/windows/test.ps1 -Script tests/scripts/master_ball.txt -From nuz-normal
+
+mash A until free
+gen5-battles off
+item 1 5
+wait 40
+wild 396 2
+until battle
+until command
+wait 60
+touch 40 178
+wait 90
+touch 192 55
+wait 60
+touch 192 30
+wait 60
+touch 104 174
+mash A until naming timeout 6000
+wait 30
+touch 160 118
+wait 10
+touch 216 70
+mash B until free timeout 6000
+party
+exit 0

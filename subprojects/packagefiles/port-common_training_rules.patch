@@ -1,0 +1,216 @@
+--- /dev/null
++++ b/include/port/training_rules.h
+@@ -0,0 +1,152 @@
++#ifndef PORT_COMMON_TRAINING_RULES_H
++#define PORT_COMMON_TRAINING_RULES_H
++
++// Training rules, both games: Less Grinding (Settings > Gameplay: twice the battle EXP), the level cap (Settings >
++// Challenges: Off, Standard or Hard) and, per save, No EVs and Fixed IVs (Settings > Gameplay). The game-neutral
++// part: the options' values and words, and the decisions (the EXP, the cap, a Pokemon's IV). Header only.
++//
++// Each game applies them in both battle engines and where Pokemon are made: its own EXP step and EV step (Platinum's
++// battle_script.c, HGSS's battle_command.c), BW2's through the Gen 5 bridge (Gen5Battle's expMultiplier, noEVs,
++// levelCap), the IVs where a Pokemon is made (pokemon.c) and after a trainer's party is built (trainer_data.c). The
++// per-save options are kept in the save's port record with Nuzlocke mode's (nuzlocke_mode.c): they go with the save,
++// and they can't be changed while Nuzlocke mode Normal or Hard is on (its IVs of 15 win over Fixed IVs then). They
++// override the game's own IVs and EVs, a ROM hack's included. Turning one on rewrites the IVs and EVs of the Pokemon
++// the player already has (party and PC), after a warning: the old values are lost.
++
++#include <nitro/types.h>
++
++// --- Less Grinding ------------------------------------------------------------------------------------------------
++
++#define PORT_LESS_GRINDING_EXP_MULTIPLIER 2
++
++// The battle EXP with Less Grinding on or off (before the level cap), saturating rather than wrapping
++static inline u32 PortTraining_ScaleExp(BOOL lessGrinding, u32 exp)
++{
++    if (!lessGrinding) {
++        return exp;
++    }
++    return exp > 0xFFFFFFFFu / PORT_LESS_GRINDING_EXP_MULTIPLIER ? 0xFFFFFFFFu : exp * PORT_LESS_GRINDING_EXP_MULTIPLIER;
++}
++
++// --- The level cap ------------------------------------------------------------------------------------------------
++
++enum PortLevelCap {
++    PORT_LEVEL_CAP_OFF = 0,
++    PORT_LEVEL_CAP_STANDARD, // the next gym leader's strongest Pokemon's level (the Champion's after the badges)
++    PORT_LEVEL_CAP_HARD,     // the next gym leader's weakest Pokemon's level
++    PORT_LEVEL_CAP_COUNT
++};
++
++// The cap that applies (0: none): the setting's (from the next boss's strongest and weakest levels) and Nuzlocke
++// mode's (0 when it is off), the lower one. Out-of-range levels count as none.
++static inline int PortTraining_LevelCap(int setting, int bossHighest, int bossLowest, int nuzlockeCap)
++{
++    int cap = setting == PORT_LEVEL_CAP_STANDARD ? bossHighest : setting == PORT_LEVEL_CAP_HARD ? bossLowest : 0;
++    if (cap < 1 || cap > 100) {
++        cap = 0;
++    }
++    if (nuzlockeCap >= 1 && nuzlockeCap <= 100 && (cap == 0 || nuzlockeCap < cap)) {
++        cap = nuzlockeCap;
++    }
++    return cap;
++}
++
++// --- IVs ----------------------------------------------------------------------------------------------------------
++
++enum PortIVMode {
++    PORT_IV_MODE_OFF = 0, // the game's own IVs
++    PORT_IV_MODE_0,
++    PORT_IV_MODE_15,
++    PORT_IV_MODE_31,
++    PORT_IV_MODE_ADAPTIVE, // the player's and the rival's capped at 15, the bosses' fixed (PortTraining_IV)
++    PORT_IV_MODE_COUNT
++};
++
++// Whose Pokemon: the player's (and wild ones, which become the player's when caught), or a trainer's. The game's
++// adapter decides from the trainer class (Red counts as a Champion, Kanto's leaders as gym leaders).
++enum PortIVOwner {
++    PORT_IV_OWNER_PLAYER = 0,
++    PORT_IV_OWNER_TRAINER, // any other trainer
++    PORT_IV_OWNER_RIVAL,
++    PORT_IV_OWNER_GYM_LEADER,
++    PORT_IV_OWNER_ELITE_FOUR,
++    PORT_IV_OWNER_CHAMPION,
++};
++
++#define PORT_ADAPTIVE_IV_CAP         15 // the player's and the rival's at most
++#define PORT_ADAPTIVE_IV_GYM_LEADER  20
++#define PORT_ADAPTIVE_IV_ELITE_FOUR  25
++#define PORT_ADAPTIVE_IV_CHAMPION    31
++
++// An IV (0-31) under the mode, for a Pokemon of this owner
++static inline int PortTraining_IV(int mode, int owner, int iv)
++{
++    switch (mode) {
++    case PORT_IV_MODE_0:
++        return 0;
++    case PORT_IV_MODE_15:
++        return 15;
++    case PORT_IV_MODE_31:
++        return 31;
++    case PORT_IV_MODE_ADAPTIVE:
++        switch (owner) {
++        case PORT_IV_OWNER_PLAYER:
++        case PORT_IV_OWNER_RIVAL:
++            return iv < PORT_ADAPTIVE_IV_CAP ? iv : PORT_ADAPTIVE_IV_CAP;
++        case PORT_IV_OWNER_GYM_LEADER:
++            return PORT_ADAPTIVE_IV_GYM_LEADER;
++        case PORT_IV_OWNER_ELITE_FOUR:
++            return PORT_ADAPTIVE_IV_ELITE_FOUR;
++        case PORT_IV_OWNER_CHAMPION:
++            return PORT_ADAPTIVE_IV_CHAMPION;
++        default:
++            return iv; // route trainers keep theirs
++        }
++    default:
++        return iv;
++    }
++}
++
++// The per-save options change the player's IVs or EVs (the save editor's IV and EV fields are locked then)
++static inline BOOL PortTraining_LocksIVsEVs(BOOL noEVs, int ivMode)
++{
++    return noEVs || (ivMode > PORT_IV_MODE_OFF && ivMode < PORT_IV_MODE_COUNT);
++}
++
++// --- Settings words -----------------------------------------------------------------------------------------------
++
++#define PORT_SETTINGS_LESS_GRINDING "Less Grinding"
++#define PORT_SETTINGS_LESS_GRINDING_HELP "Twice the EXP from battles. A level cap still applies."
++
++#define PORT_SETTINGS_SECTION_LEVEL_CAP "Level cap"
++#define PORT_SETTINGS_LEVEL_CAP "Level cap"
++#define PORT_SETTINGS_LEVEL_CAP_HELP                                                                                   \
++    "No battle EXP past the next gym leader's strongest Pokemon (Standard) or weakest (Hard). With Nuzlocke mode, "    \
++    "the lower cap applies."
++#define PORT_SETTINGS_LEVEL_CAP_OFF "Off"
++#define PORT_SETTINGS_LEVEL_CAP_STANDARD "Standard"
++#define PORT_SETTINGS_LEVEL_CAP_HARD "Hard"
++
++#define PORT_SETTINGS_SECTION_EVS_IVS "EVs and IVs (this save)"
++#define PORT_SETTINGS_NO_EVS "No EVs"
++#define PORT_SETTINGS_NO_EVS_HELP "Your Pokemon gain no EVs, and enemy Pokemon have none."
++#define PORT_SETTINGS_FIXED_IVS "Fixed IVs"
++#define PORT_SETTINGS_FIXED_IVS_HELP                                                                                   \
++    "Every Pokemon's IVs set to one value. Adaptive: gym leaders 20, Elite Four 25, Champion 31; yours and the "       \
++    "rival's at most 15."
++#define PORT_SETTINGS_FIXED_IVS_OFF "Disabled"
++#define PORT_SETTINGS_FIXED_IVS_0 "0 IVs"
++#define PORT_SETTINGS_FIXED_IVS_15 "15 IVs"
++#define PORT_SETTINGS_FIXED_IVS_31 "31 IVs"
++#define PORT_SETTINGS_FIXED_IVS_ADAPTIVE "Adaptive IVs"
++#define PORT_SETTINGS_EVS_IVS_NO_SAVE "Load a save to set its EVs and IVs."
++#define PORT_SETTINGS_EVS_IVS_LOCKED "Locked while Nuzlocke mode Normal or Hard is on. Its IVs of 15 apply instead."
++#define PORT_SETTINGS_EVS_IVS_WARNING_TITLE "Change your Pokemon's IVs and EVs?"
++#define PORT_SETTINGS_EVS_IVS_WARNING                                                                                  \
++    "Every Pokemon you have, party and PC, is changed to fit. Their current IVs and EVs are lost for good, even if "   \
++    "you turn the option off later."
++#define PORT_SETTINGS_EVS_IVS_APPLY "Change them"
++#define PORT_SETTINGS_EVS_IVS_CANCEL "Cancel"
++#define PORT_SAVE_EDITOR_IVS_EVS_LOCKED "Set by Settings > Gameplay (No EVs, Fixed IVs) on this save."
++
++#endif // PORT_COMMON_TRAINING_RULES_H
+--- /dev/null
++++ b/tests/training_rules_test.c
+@@ -0,0 +1,58 @@
++// Unit test of include/port/training_rules.h's decisions, on the host:
++//   cc -std=c99 -Wall -Wextra -I tests/stub -I include tests/training_rules_test.c -o training_rules_test
++//   ./training_rules_test
++#include <stdio.h>
++
++#include "port/training_rules.h"
++
++static int sFailures;
++
++static void Expect(int got, int want, const char *what)
++{
++    if (got != want) {
++        printf("FAIL %s: %d, not %d\n", what, got, want);
++        sFailures++;
++    }
++}
++
++int main(void)
++{
++    // Less Grinding: twice, saturating
++    Expect((int)PortTraining_ScaleExp(FALSE, 123), 123, "EXP off");
++    Expect((int)PortTraining_ScaleExp(TRUE, 123), 246, "EXP twice");
++    Expect(PortTraining_ScaleExp(TRUE, 0x90000000u) == 0xFFFFFFFFu, 1, "EXP saturates");
++
++    // The level cap: the setting's, Nuzlocke mode's, the lower
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_OFF, 20, 17, 0), 0, "cap off");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_STANDARD, 20, 17, 0), 20, "cap standard");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_HARD, 20, 17, 0), 17, "cap hard");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_OFF, 20, 17, 18), 18, "Nuzlocke's cap alone");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_STANDARD, 20, 17, 18), 18, "Nuzlocke's lower");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_HARD, 20, 17, 18), 17, "the setting's lower");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_STANDARD, 0, 0, 0), 0, "no boss left");
++    Expect(PortTraining_LevelCap(PORT_LEVEL_CAP_STANDARD, 101, 0, 0), 0, "out of range");
++    Expect(PortTraining_LevelCap(7, 20, 17, 0), 0, "unknown setting");
++
++    // Fixed IVs
++    Expect(PortTraining_IV(PORT_IV_MODE_OFF, PORT_IV_OWNER_PLAYER, 27), 27, "IVs off");
++    Expect(PortTraining_IV(PORT_IV_MODE_0, PORT_IV_OWNER_CHAMPION, 27), 0, "0 IVs");
++    Expect(PortTraining_IV(PORT_IV_MODE_15, PORT_IV_OWNER_TRAINER, 3), 15, "15 IVs");
++    Expect(PortTraining_IV(PORT_IV_MODE_31, PORT_IV_OWNER_PLAYER, 3), 31, "31 IVs");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_PLAYER, 27), 15, "adaptive: player capped");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_PLAYER, 9), 9, "adaptive: player below the cap");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_RIVAL, 30), 15, "adaptive: rival capped");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_TRAINER, 30), 30, "adaptive: trainers keep theirs");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_GYM_LEADER, 6), 20, "adaptive: gym leader");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_ELITE_FOUR, 6), 25, "adaptive: Elite Four");
++    Expect(PortTraining_IV(PORT_IV_MODE_ADAPTIVE, PORT_IV_OWNER_CHAMPION, 6), 31, "adaptive: Champion");
++    Expect(PortTraining_IV(99, PORT_IV_OWNER_PLAYER, 12), 12, "unknown mode");
++
++    // The save editor's lock
++    Expect(PortTraining_LocksIVsEVs(FALSE, PORT_IV_MODE_OFF), FALSE, "nothing on");
++    Expect(PortTraining_LocksIVsEVs(TRUE, PORT_IV_MODE_OFF), TRUE, "No EVs");
++    Expect(PortTraining_LocksIVsEVs(FALSE, PORT_IV_MODE_ADAPTIVE), TRUE, "Fixed IVs");
++    Expect(PortTraining_LocksIVsEVs(FALSE, PORT_IV_MODE_COUNT), FALSE, "unknown mode");
++
++    printf(sFailures == 0 ? "training rules: all passed\n" : "training rules: %d failed\n", sFailures);
++    return sFailures == 0 ? 0 : 1;
++}

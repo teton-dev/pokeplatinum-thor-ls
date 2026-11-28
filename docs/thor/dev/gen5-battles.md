@@ -1107,3 +1107,12 @@ the desktop: `tests/scripts/widescreen_gen5_catch.txt` (shots of the entry and t
   other than those that change the Pokémon (weather, status) aren't carried into BW2's engine yet; the Factory's
   and Castle's multi battles stay Platinum's.
 - **Not yet:** the Tower's multi battles, the Factory, Hall, Castle and Arcade; Pal Park.
+
+## Gen 5 screens: BW2's party screen in both games (2026-11-27)
+
+*Settings > Battles > Gen 5 screens* now also swaps the **party screen** for BW2's party list (overlay 165) in Platinum
+and HGSS (HGSS gained the setting), in widescreen too; its GIVE goes through each game's own Gen 4 bag and back, TAKE
+lands in that bag, and TMs are infinite while it is on (*Infinite TM uses* greyed out and on; a warning when turning it
+on). The game-neutral part is shared in the new `gen5/game/` (bridge, rules, widescreen layers, settings parts) with a
+thin adapter per game. The in-battle party is unchanged: BW2's battle list in Gen 5 battles, the game's own otherwise.
+Design, tests and what isn't verified: `gen5-screens.md`, "The party in both games (2026-11-27)".

@@ -97,6 +97,12 @@ void FieldTask_StartHallOfFame(FieldSystem *fieldSystem, HallOfFameDisplayData *
 void *FieldTask_OpenPCHallOfFameScreen(FieldSystem *fieldSystem);
 void FieldSystem_StartEndCredits(FieldSystem *fieldSystem, ClearGamePlayerInfo *clearGamePlayerInfo);
 void FieldSystem_OpenMoveReminderMenu(FieldSystem *fieldSystem, MoveReminderData *moveReminderData);
+#ifdef SDK_PORT
+// The Move Reminder (isMoveTutor TRUE, as the script command passes it) or a move tutor (FALSE) for mon, as the script
+// commands open it. The returned data owns moves (a LEVEL_UP_MOVESET_TERMINATOR-ended list on HEAP_ID_FIELD3):
+// MoveReminderData_Free frees both
+MoveReminderData *FieldSystem_OpenMoveReminderMenuForMon(FieldSystem *fieldSystem, u8 isMoveTutor, Pokemon *mon, u16 *moves);
+#endif
 void FieldTask_PlayBoatCutscene_CanalaveShip(FieldSystem *fieldSystem, void *taskEnv);
 void FieldTask_PlayBoatCutscene_SnowpointShip(FieldSystem *fieldSystem, void *taskEnv);
 void FieldSystem_HatchEgg(FieldSystem *fieldSystem);

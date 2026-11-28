@@ -1,0 +1,864 @@
+--- a/include/simulator/sim_ui.hpp
++++ b/include/simulator/sim_ui.hpp
+@@ -73,6 +73,12 @@
+ void EndTiles();
+ void Space(float px = 8.0f);
+ 
++// A longer explanation for the next Toggle, Choice, Stepper or Button drawn: an "i" button to the right of that row
++// opens it in a pop-up, so the row's own help can stay short. NULL or "": no button
++void NextInfo(const char *text);
++// A pop-up opened by an "i" button is up
++bool InfoOpen();
++
+ // The item just drawn is where the pad's cursor goes when the screen opens, or after
+ // RequestFocus() (when what the screen shows changes)
+ void SetDefaultFocus();
+--- a/include/simulator/sim_settings.hpp
++++ b/include/simulator/sim_settings.hpp
+@@ -19,6 +19,10 @@
+ // the page's end as AddPage's appended draws are. Several calls draw in the order added.
+ void AddDisplayViewOptions(void (*draw)());
+ 
++// The app has a game picker of its own (Android: the activity's hasCartridges), which is then where games are added:
++// the game's pages leave their "Add a game" out
++bool HasLauncher();
++
+ // For a page with views of its own (an entry opened from a list, a picker): B was pressed
+ // and goes back a view in the page (rather than out of it). Call from the page's draw().
+ bool PageBack();
+--- a/libraries/sim/src/sim_ui.cpp
++++ b/libraries/sim/src/sim_ui.cpp
+@@ -142,6 +142,101 @@
+   return pressed;
+ }
+ 
++// NextInfo's text, until the next row takes it
++std::string sNextInfo;
++int sInfoOpenFrame = -2; // the last frame an "i" pop-up was drawn
++
++constexpr float kInfoWidth = 46.0f;
++constexpr float kInfoGap = 6.0f;
++
++// The width the next row has: its "i" button, when it has one, stands to its right
++float RowWidth() {
++  const float width = ImGui::GetContentRegionAvail().x;
++  return sNextInfo.empty() ? width : width - S(kInfoWidth + kInfoGap);
++}
++
++// The "i" button beside the row at pos (rowWidth by height) and, once tapped, its pop-up. Usable on a disabled row
++// too (it may say why). The row stays the "last item" (SetDefaultFocus, LastItemFocused)
++void InfoButton(const char *label, ImVec2 pos, float rowWidth, float height) {
++  if (sNextInfo.empty()) {
++    return;
++  }
++  std::string text;
++  text.swap(sNextInfo);
++  const std::string title(label, TextEnd(label));
++  const ImGuiLastItemData rowItem = sLastItem;
++  ImGuiWindow *rowWindow = sLastItemWindow;
++  const ImVec2 cursor = ImGui::GetCursorScreenPos();
++
++  ImDrawList *draw = ImGui::GetWindowDrawList();
++  const ImVec2 at(pos.x + rowWidth + S(kInfoGap), pos.y);
++  const ImVec2 max(at.x + S(kInfoWidth), at.y + height);
++  ImGui::PushID(label);
++  ImGui::PushID("##info");
++  ImGui::SetCursorScreenPos(at);
++  const bool pressed = InvisibleItem("##open", ImVec2(max.x - at.x, height), true);
++  const bool held = ImGui::IsItemActive() && !sDragging;
++  draw->AddRectFilled(at, max, RowColor(held, Hovered()), S(kRounding));
++  const ImVec2 centre((at.x + max.x) * 0.5f, (at.y + max.y) * 0.5f);
++  draw->AddCircle(centre, S(11.0f), kAccent, 0, S(2.0f));
++  const ImVec2 letter = Measure(BoldFont(), S(16.0f), "i");
++  Text(draw, BoldFont(), S(16.0f), ImVec2(centre.x - letter.x * 0.5f, centre.y - letter.y * 0.5f), kAccent, "i");
++  FocusRing(at, max);
++  if (Tapped(pressed)) {
++    ImGui::OpenPopup("##popup");
++  }
++
++  const ImVec2 screen = ImGui::GetIO().DisplaySize;
++  const float width = screen.x * 0.9f < S(520.0f) ? screen.x * 0.9f : S(520.0f);
++  const float pad = S(18.0f);
++  ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
++  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, screen.y * 0.9f));
++  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
++  ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, S(kRounding));
++  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(kRounding));
++  ImGui::PushStyleColor(ImGuiCol_PopupBg, ImColor(kTitleBar).Value);
++  if (ImGui::BeginPopupModal("##popup", nullptr,
++                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
++                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
++    sInfoOpenFrame = ImGui::GetFrameCount();
++    ImDrawList *popup = ImGui::GetWindowDrawList();
++    const float inner = width - pad * 2;
++    const ImVec2 titleSize = Measure(BoldFont(), S(18.0f), title.c_str(), inner);
++    ImVec2 p = ImGui::GetCursorScreenPos();
++    Text(popup, BoldFont(), S(18.0f), p, kText, title.c_str(), inner);
++    ImGui::Dummy(ImVec2(inner, titleSize.y + S(10.0f)));
++    const ImVec2 textSize = Measure(RegularFont(), S(15.0f), text.c_str(), inner);
++    p = ImGui::GetCursorScreenPos();
++    Text(popup, RegularFont(), S(15.0f), p, kText, text.c_str(), inner);
++    ImGui::Dummy(ImVec2(inner, textSize.y + S(14.0f)));
++    p = ImGui::GetCursorScreenPos();
++    const ImVec2 okMax(p.x + inner, p.y + S(44.0f));
++    if (ImGui::IsWindowAppearing()) {
++      ImGui::SetKeyboardFocusHere();
++    }
++    const bool ok = ImGui::InvisibleButton("##ok", ImVec2(inner, S(44.0f)), ImGuiButtonFlags_EnableNav);
++    popup->AddRectFilled(p, okMax, ImGui::IsItemActive() ? kAccentPressed : kAccent, S(10.0f));
++    const ImVec2 okSize = Measure(BoldFont(), S(16.0f), "OK");
++    Text(popup, BoldFont(), S(16.0f), ImVec2(p.x + (inner - okSize.x) * 0.5f, p.y + (S(44.0f) - okSize.y) * 0.5f),
++         kOnAccent, "OK");
++    FocusRing(p, okMax);
++    // B closes the pop-up only (the page doesn't see it); a tap beside it does too
++    const bool outside = !ImGui::IsWindowAppearing() && ImGui::IsMouseClicked(0) && !ImGui::IsWindowHovered();
++    if (TakeBack() || ok || outside) {
++      ImGui::CloseCurrentPopup();
++    }
++    ImGui::EndPopup();
++  }
++  ImGui::PopStyleColor();
++  ImGui::PopStyleVar(3);
++  ImGui::PopID();
++  ImGui::PopID();
++
++  ImGui::SetCursorScreenPos(cursor);
++  sLastItem = rowItem;
++  sLastItemWindow = rowWindow;
++}
++
+ } // namespace
+ 
+ 
+@@ -274,6 +369,14 @@
+   sRec.items += "}";
+ }
+ 
++// NextInfo's text goes with the row being recorded
++void RecInfo() {
++  if (!sNextInfo.empty()) {
++    RecStr("info", sNextInfo);
++    sNextInfo.clear();
++  }
++}
++
+ } // namespace
+ 
+ void BeginNativeRecording(const NativeEvent *event, bool back) {
+@@ -614,6 +717,14 @@
+   EndWindow();
+ }
+ 
++void NextInfo(const char *text) {
++  sNextInfo = text != nullptr ? text : "";
++}
++
++bool InfoOpen() {
++  return !sRec.active && ImGui::GetFrameCount() - sInfoOpenFrame <= 1;
++}
++
+ void Space(float px) {
+   if (sRec.active) {
+     return;
+@@ -719,11 +830,12 @@
+     RecStr("help", help);
+     RecBool("on", *value);
+     RecBool("en", enabled);
++    RecInfo();
+     RecEnd();
+     return changed;
+   }
+   ImDrawList *draw = ImGui::GetWindowDrawList();
+-  const float width = ImGui::GetContentRegionAvail().x;
++  const float width = RowWidth();
+   const float pad = S(14.0f);
+   const float switchW = S(52.0f), switchH = S(30.0f);
+   const float textWidth = width - pad * 3 - switchW;
+@@ -747,6 +859,7 @@
+   draw->AddCircleFilled(ImVec2(knobX, sw.y + switchH * 0.5f), switchH * 0.5f - S(3.0f),
+                         enabled ? IM_COL32(246, 248, 252, 255) : kTextDim);
+   FocusRing(pos, max);
++  InfoButton(label, pos, width, height);
+   EndRow(pos, width, height);
+ 
+   if (Tapped(pressed) && enabled) {
+@@ -776,11 +889,12 @@
+       Json(out, Shown(options[i]).c_str());
+     }
+     out += "]";
++    RecInfo();
+     RecEnd();
+     return changed;
+   }
+   ImDrawList *draw = ImGui::GetWindowDrawList();
+-  const float width = ImGui::GetContentRegionAvail().x;
++  const float width = RowWidth();
+   const float pad = S(14.0f);
+   const float gap = S(6.0f);
+   const float inner = width - pad * 2;
+@@ -828,6 +942,7 @@
+     }
+   }
+   ImGui::PopID();
++  InfoButton(label, pos, width, height);
+   EndRow(pos, width, height);
+   return changed;
+ }
+@@ -853,11 +968,12 @@
+     RecInt("step", step);
+     RecStr("text", text);
+     RecBool("en", enabled);
++    RecInfo();
+     RecEnd();
+     return changed;
+   }
+   ImDrawList *draw = ImGui::GetWindowDrawList();
+-  const float width = ImGui::GetContentRegionAvail().x;
++  const float width = RowWidth();
+   const float pad = S(14.0f);
+   const float buttonW = S(50.0f), buttonH = S(42.0f), valueW = S(84.0f);
+   const float controlsW = buttonW * 2 + valueW;
+@@ -904,6 +1020,7 @@
+        ImVec2(controls.x + buttonW + (valueW - size.x) * 0.5f, controls.y + (buttonH - size.y) * 0.5f),
+        enabled ? kText : kTextOff, text);
+ 
++  InfoButton(label, pos, width, height);
+   EndRow(pos, width, height);
+   return changed;
+ }
+@@ -1037,12 +1154,14 @@
+     RecStr("help", help);
+     RecBool("primary", primary);
+     RecBool("en", enabled);
++    RecInfo();
+     RecEnd();
+     return tapped;
+   }
+-  const float width = ImGui::GetContentRegionAvail().x;
++  const float width = RowWidth();
+   ImVec2 pos = ImGui::GetCursorScreenPos();
+   bool tapped = ButtonAt(label, help, primary, enabled, width, pos);
++  InfoButton(label, pos, width, ImGui::GetCursorScreenPos().y - pos.y);
+   ImGui::Dummy(ImVec2(width, S(8.0f)));
+   return tapped;
+ }
+--- a/libraries/sim/src/sim_settings.cpp
++++ b/libraries/sim/src/sim_settings.cpp
+@@ -194,8 +194,7 @@
+   Section("Texture packs");
+   bool packs = config->texturePacks != 0;
+   char help[640];
+-  snprintf(help, sizeof(help), "PNGs in a pack replace the game's 3D textures (the overworld, people, battles) by "
+-           "name, at any size: HD textures and fixes. Packs go in %s.", SIM_TexturePacks_LoadDir());
++  snprintf(help, sizeof(help), "PNGs named like the game's 3D textures replace them, at any size. Packs go in %s.", SIM_TexturePacks_LoadDir());
+   if (Toggle("Use texture packs", help, &packs)) {
+     config->texturePacks = packs ? 1 : 0;
+     SIM_TexturePacks_Reload();
+@@ -223,8 +222,7 @@
+   Status(sTexturesStatus.c_str(), sTexturesError);
+ 
+   bool dump = config->dumpTextures != 0;
+-  snprintf(help, sizeof(help), "Each 3D texture is saved as a PNG the first time it's drawn, in %s. Edit them and put "
+-           "them in a pack to replace them.", SIM_TexturePacks_DumpDir());
++  snprintf(help, sizeof(help), "Saves each 3D texture to %s as it's first drawn, to edit into a pack.", SIM_TexturePacks_DumpDir());
+   if (Toggle("Save the game's textures", help, &dump)) {
+     config->dumpTextures = dump ? 1 : 0;
+     SIM_TexturePacks_Reload(); // the textures already made are saved too
+@@ -250,14 +248,12 @@
+   int saturation = config->colorSaturation, vibrance = config->colorVibrance, contrast = config->colorContrast,
+       whitePoint = config->colorWhitePoint;
+   bool changed = false;
+-  changed |= Slider("Saturation", "How vivid the colors are. Lower looks greyer, higher more colorful.", &saturation,
++  changed |= Slider("Saturation", "Lower is greyer, higher more colorful.", &saturation,
+                     -25, 25, "%+d");
+-  changed |= Slider("Vibrance", "Like saturation, but it lifts dull colors more than the ones that are already vivid.",
++  changed |= Slider("Vibrance", "Boosts dull colors more than vivid ones.",
+                     &vibrance, -25, 25, "%+d");
+-  changed |= Slider("Contrast", "The difference between dark and bright. Higher darkens the darks and brightens the "
+-                    "lights.", &contrast, -25, 25, "%+d");
+-  changed |= Slider("White point", "How bright white is. Lower tones down a washed out or too bright picture, "
+-                    "higher brightens it.", &whitePoint, -25, 25, "%+d");
++  changed |= Slider("Contrast", "Higher: darker darks, brighter lights.", &contrast, -25, 25, "%+d");
++  changed |= Slider("White point", "Lower tames a washed-out picture, higher brightens it.", &whitePoint, -25, 25, "%+d");
+   if (changed) {
+     config->colorSaturation = (s8)saturation;
+     config->colorVibrance = (s8)vibrance;
+@@ -266,7 +262,7 @@
+     SaveConfig();
+   }
+   const bool custom = saturation != 0 || vibrance != 0 || contrast != 0 || whitePoint != 0;
+-  if (Button("Reset to default", "Back to the colors the game draws.", false, custom)) {
++  if (Button("Reset to default", "The game's own colors.", false, custom)) {
+     config->colorSaturation = config->colorVibrance = config->colorContrast = config->colorWhitePoint = 0;
+     SaveConfig();
+   }
+@@ -280,14 +276,13 @@
+   }
+ 
+   bool matchScreen = config->internalResolutionScale == 0;
+-  if (Toggle("3D at the screen's sharpness", "3D scenes are drawn at least as sharp as the screen shows them, "
+-             "however big that is. Off: choose the sharpness below.", &matchScreen)) {
++  if (Toggle("3D at the screen's sharpness", "As sharp as your screen. Off: set it below.", &matchScreen)) {
+     config->internalResolutionScale = matchScreen ? 0 : (u32)SIM_GetInternalScale();
+     SIM_SetInternalResolutionAfterRender(0);
+     SaveConfig();
+   }
+   int resolution = matchScreen ? SIM_GetInternalScale() : (int)config->internalResolutionScale;
+-  if (Stepper("3D resolution", "How sharp 3D scenes are, in DS screens. Higher looks better and uses more power.",
++  if (Stepper("3D resolution", "In DS screens. Higher looks better and uses more power.",
+               &resolution, 1, 20, 1, "%dx", !matchScreen)) {
+     config->internalResolutionScale = (u32)resolution;
+     SIM_SetInternalResolutionAfterRender(resolution);
+@@ -299,101 +294,92 @@
+     static const char *const kAA[] = {"Off", "2x", "4x"};
+     int aa = config->antiAliasing >= 4 ? 2 : (config->antiAliasing >= 2 ? 1 : 0);
+     const int choices = maxSamples >= 4 ? 3 : 2;
+-    if (Choice("Smooth 3D edges", "Anti-aliasing: smooths the jagged edges of 3D models. Costs little on this "
+-               "device's kind of GPU. The DS's outlines aren't drawn with it on.", &aa, kAA, choices)) {
++    if (Choice("Smooth 3D edges", "Anti-aliasing. Costs little on this GPU; turns off DS outlines.", &aa, kAA, choices)) {
+       config->antiAliasing = (u8)(aa == 2 ? 4 : (aa == 1 ? 2 : 0));
+       SIM_SetInternalResolutionAfterRender(0);
+       SaveConfig();
+     }
+   }
+ 
+-  if (Button("Color Balance", "Saturation, vibrance, contrast and white point. On a device with two screens "
+-             "this page shows on the lower one, so the game stays in view on the top.")) {
++  if (Button("Color Balance", "Saturation, vibrance, contrast, white point.")) {
+     sColorBalance = true;
+     RequestFocus();
+   }
+ 
+   bool outlines = config->edgeMarking != 0;
+-  if (Toggle("DS outlines", "The outlines the DS draws around some 3D models (edge marking), where the game "
+-             "asks for them.", &outlines)) {
++  if (Toggle("DS outlines", "The DS's edge outlines on some 3D models.", &outlines)) {
+     config->edgeMarking = outlines ? 1 : 0;
+     SaveConfig();
+   }
+ 
++  Section("Enhanced graphics");
++  Note("Atmosphere, Glow, Fog, Forest sunlight, Lamp light and Water reflections need Smooth 3D edges off; raise 3D resolution instead.");
++
+   bool grading = config->enhancedGrading != 0;
+-  if (Toggle("Time-of-day light", "Enhanced graphics: tints the 3D world with the light of the hour (warm mornings "
+-             "and evenings, cool nights) and darkens the corners. Off: the colors the game draws.", &grading)) {
++  if (Toggle("Time-of-day light", "Tints the world by the hour and darkens the corners.", &grading)) {
+     config->enhancedGrading = grading ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool highlights = config->enhancedHighlights != 0;
+-  if (Toggle("Sun highlights", "Enhanced graphics: walls and roofs glint where the sun catches them, with a soft sheen at "
+-             "a graze and a thin rim of light on people and Pokemon, in the color of the sun at that hour.",
++  if (Toggle("Sun highlights", "Sun glints on walls and roofs, rim light on people and Pokemon.",
+              &highlights)) {
+     config->enhancedHighlights = highlights ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool atmosphere = config->enhancedAtmosphere != 0;
+-  if (Toggle("Atmosphere", "Enhanced graphics: a haze over the far side of the field in the color of the sky, and the sun's "
+-             "light scattering in the air near the ground, with the shadows of houses and trees reaching up into it. "
+-             "Warmer and stronger at sunrise and sunset. Needs 3D smoothing (anti-aliasing) off.", &atmosphere)) {
++  if (Toggle("Atmosphere", "Distant haze and sun shafts, strongest at sunrise and sunset.", &atmosphere)) {
+     config->enhancedAtmosphere = atmosphere ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool bloom = config->enhancedBloom != 0;
+-  if (Toggle("Glow", "Enhanced graphics: lamps, lit windows and other bright lights glow, most at night. Needs 3D "
+-             "smoothing (anti-aliasing) off.", &bloom)) {
++  if (Toggle("Glow", "Lamps and lit windows glow, most at night.", &bloom)) {
+     config->enhancedBloom = bloom ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool fog = config->enhancedFog != 0;
+-  if (Toggle("Fog", "Enhanced graphics: mist that lies low over the ground and thickens with distance, drifting slowly, "
+-             "in forests and other misty places (Eterna Forest). Needs 3D smoothing (anti-aliasing) off.", &fog)) {
++  if (Toggle("Fog", "Low, drifting mist in forests and other misty places.", &fog)) {
+     config->enhancedFog = fog ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool sunPatches = config->enhancedSunPatches != 0;
+-  if (Toggle("Forest sunlight", "Enhanced graphics: patches of sunlight falling through the trees in forests that don't "
+-             "have the game's own (Ilex Forest), drifting slowly, with a soft glow of the sun around their brightest "
+-             "parts; none at night. Needs 3D smoothing (anti-aliasing) off.", &sunPatches)) {
++  if (Toggle("Forest sunlight", "Drifting sun patches in forests that have none of their own, by day.", &sunPatches)) {
+     config->enhancedSunPatches = sunPatches ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool lamps = config->enhancedLamps != 0;
+-  if (Toggle("Lamp light", "Enhanced graphics: at night, street lamps and other lights cast warm pools of light around "
+-             "them, and people and Pokemon near one cast a shadow away from it. Needs 3D smoothing (anti-aliasing) off.",
++  if (Toggle("Lamp light", "At night, lamps light the ground; people nearby cast shadows.",
+              &lamps)) {
+     config->enhancedLamps = lamps ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool water = config->enhancedWater != 0;
+-  if (Toggle("Water reflections", "Enhanced graphics: lakes, the sea, rivers and puddles mirror the trees, buildings and "
+-             "people along their shore. Needs 3D smoothing (anti-aliasing) off; use a higher 3D resolution instead.",
++  if (Toggle("Water reflections", "Lakes, sea and puddles mirror the shore.",
+              &water)) {
+     config->enhancedWater = water ? 1 : 0;
+     SaveConfig();
+   }
+ 
+   bool shadows = config->enhancedShadows != 0;
+-  if (Toggle("Sun shadows", "Enhanced graphics: the people and Pokemon on the overworld cast a shadow away from the "
+-             "sun, long in the morning and evening and short at noon, none at night.", &shadows)) {
++  if (Toggle("Sun shadows", "People and Pokemon cast shadows that follow the sun.", &shadows)) {
+     config->enhancedShadows = shadows ? 1 : 0;
+     SaveConfig();
+   }
+ 
++  Section("Screens");
++
+ #ifdef SDK_BUILD_ANDROID
+   const char *secondLabel = "Bottom screen on the second display";
+-  const char *secondHelp = "On dual-screen devices like the AYN Thor. Off puts both screens on this display.";
++  const char *secondHelp = "For two-screen devices like the AYN Thor. Off: both on this one.";
+ #else
+   const char *secondLabel = "Bottom screen in its own window";
+-  const char *secondHelp = "Off puts both screens in this window.";
++  const char *secondHelp = "Off: both screens in this window.";
+ #endif
+   bool second = config->secondaryScreen != FALSE;
+   if (Toggle(secondLabel, secondHelp, &second)) {
+@@ -403,21 +389,20 @@
+ 
+   static const char *const kLayouts[] = { "Stacked", "Side by side", "Large top" };
+   int layout = (int)config->screenLayout;
+-  if (Choice("Screen layout", "How the screens share one display.", &layout, kLayouts, 3)) {
++  if (Choice("Screen layout", "When both screens share a display.", &layout, kLayouts, 3)) {
+     config->screenLayout = (SIM_config_screen_layout_type)layout;
+     SaveConfig();
+   }
+ 
+   bool swap = config->swapScreens != FALSE;
+-  if (Toggle("Swap screens", "Show the bottom screen where the top one goes, and the other way round.", &swap)) {
++  if (Toggle("Swap screens", "The two screens trade places.", &swap)) {
+     config->swapScreens = swap ? TRUE : FALSE;
+     SaveConfig();
+   }
+ 
+   bool wide = config->widescreen != FALSE;
+-  if (Toggle("Widescreen (experimental)", "Where the game allows it (the overworld, Gen 5 battles), "
+-             "the scene fills the whole top display instead of a 4:3 box. Text boxes and menus stay 4:3 in the "
+-             "middle. Needs the bottom screen on its own display.", &wide)) {
++  if (Toggle("Widescreen (experimental)", "The overworld and Gen 5 battles fill the top display; menus stay 4:3. "
++                                          "Needs the bottom screen on its own display.", &wide)) {
+     config->widescreen = wide ? TRUE : FALSE;
+     SaveConfig();
+   }
+@@ -429,17 +414,15 @@
+   // Each window covers the monitor it's on; drag a window to another monitor first.
+   bool fullScreen = config->fullScreen != 0;
+   if (Toggle(second ? "Top screen full screen" : "Full screen",
+-             second ? "Fills the monitor the top screen's window is on. F11 or Alt+Enter switches the window "
+-                      "you're in."
+-                    : "Fills the monitor the window is on. F11 or Alt+Enter also switches it.",
++             second ? "Fills its monitor. Also F11 or Alt+Enter."
++                    : "Fills its monitor. Also F11 or Alt+Enter.",
+              &fullScreen)) {
+     SIM_Display_SetFullScreen(FALSE, fullScreen ? TRUE : FALSE);
+   }
+   if (second) {
+     bool bottomFull = config->bottomFullScreen != 0;
+     if (Toggle("Bottom screen full screen",
+-               "Fills the monitor the bottom screen's window is on. Drag its window to another monitor first; "
+-               "it opens there again next time.",
++               "Fills its monitor. Drag the window there first; it's remembered.",
+                &bottomFull)) {
+       SIM_Display_SetFullScreen(TRUE, bottomFull ? TRUE : FALSE);
+     }
+@@ -451,13 +434,13 @@
+   Section("Frame timing");
+   static const char *const kVsync[] = { "Off", "On", "Half rate" };
+   int vsync = config->vsyncInterval < 3 ? config->vsyncInterval : 1;
+-  if (Choice("Vertical sync", "On avoids tearing. Half rate shows every second refresh.", &vsync, kVsync, 3)) {
++  if (Choice("Vertical sync", "On avoids tearing. Half rate: every 2nd refresh.", &vsync, kVsync, 3)) {
+     config->vsyncInterval = (u8)vsync;
+     SDL_GL_SetSwapInterval(vsync);
+     SaveConfig();
+   }
+   bool cap = config->capFrameRate != 0;
+-  if (Toggle("Run at the game's speed", "Off runs as fast as the device can (fast forward).", &cap)) {
++  if (Toggle("Run at the game's speed", "Off: as fast as the device can.", &cap)) {
+     config->capFrameRate = cap ? 1 : 0;
+     SaveConfig();
+   }
+@@ -468,7 +451,7 @@
+ void DrawSound() {
+   SIM_config_type *config = SIM_GetConfigPtr();
+   int percent = (config->masterVolume * 100 + 63) / 127;
+-  if (Stepper("Volume", "The game's music and sounds.", &percent, 0, 100, 5, "%d%%")) {
++  if (Stepper("Volume", "Music and sounds.", &percent, 0, 100, 5, "%d%%")) {
+     config->masterVolume = (u8)((percent * 127 + 50) / 100);
+     SaveConfig();
+   }
+@@ -547,8 +530,10 @@
+   if (current.empty()) {
+     current = "None";
+   }
+-  std::string help = sCaptureTarget == key ? std::string(joystick ? "Press the button for it now (or wait to keep "
+-                                                                    "it)" : "Press the key for it now (or wait to keep it)")
++  std::string help = sCaptureTarget == key ? std::string(joystick ? "Press a button, or wait to cancel" : "Press a "
++                                                                                                          "key, or "
++                                                                                                          "wait to "
++                                                                                                          "cancel")
+                                            : current;
+   ImGui::PushID(joystick ? 1 : 0);
+   if (Button(control.name, help.c_str(), sCaptureTarget == key)) {
+@@ -568,7 +553,7 @@
+       speed = i;
+     }
+   }
+-  if (Choice("Speed", "Max runs the game as fast as the device can.", &speed, kSpeeds, 6)) {
++  if (Choice("Speed", "Max: as fast as the device can.", &speed, kSpeeds, 6)) {
+     config->fastForwardSpeed = (u8)kSpeedValues[speed];
+     SaveConfig();
+   }
+@@ -580,8 +565,7 @@
+       battleSpeed = i;
+     }
+   }
+-  if (Choice("Battle speed", "Battles run at this speed all the time, in place of the fast-forward speed above. "
+-             "Off: battles run at the normal speed, or at the fast-forward speed while it is on.", &battleSpeed,
++  if (Choice("Battle speed", "Battles always run at this speed. Off: same as the rest of the game.", &battleSpeed,
+              kBattleSpeeds, 5)) {
+     config->battleSpeed = (u8)kBattleSpeedValues[battleSpeed];
+     SaveConfig();
+@@ -593,7 +577,7 @@
+     SaveConfig();
+   }
+   bool on = SIM_IsFastForwarding() != FALSE;
+-  if (Toggle("Fast-forward now", "It stays on until you switch it off here or with the button.", &on)) {
++  if (Toggle("Fast-forward now", "Stays on until switched off here or by button.", &on)) {
+     SIM_SetFastForward(on ? TRUE : FALSE);
+   }
+ }
+@@ -601,8 +585,7 @@
+ void DrawLeftStick() {
+   SIM_config_pad_settings_type &pad = SIM_GetConfigPtr()->padSettings;
+   bool on = pad.leftStickDpad != 0;
+-  if (Toggle("Left stick as D-pad", "The left stick moves you and the menu cursors like the D-pad, which keeps "
+-             "working too. One direction at a time: the way the stick is pushed furthest.", &on)) {
++  if (Toggle("Left stick as D-pad", "The stick moves like the D-pad, one direction at a time.", &on)) {
+     pad.leftStickDpad = on ? TRUE : FALSE;
+     SaveConfig();
+   }
+@@ -615,8 +598,7 @@
+   DrawFastForward();
+ 
+ #ifdef SDK_BUILD_ANDROID
+-  Note("Back button or R3: this menu. L3: the Gear on the whole lower screen. R2: fast-forward. The D-pad always "
+-       "works as the D-pad.");
++  Note("Back / R3: menu. L3: full-screen Gear. R2: fast-forward.");
+   Section("Controller");
+   DrawLeftStick();
+   for (const Control &control : kControls) {
+@@ -626,7 +608,7 @@
+     }
+   }
+ #else
+-  Note("Tap a control, then press the key or button for it.");
++  Note("Tap a control, then press its key or button.");
+   Section("Keyboard");
+   for (const Control &control : kControls) {
+     ControlRow(control, false);
+@@ -649,7 +631,7 @@
+   char text[320];
+   Section("Performance");
+   bool overlay = SIM_GetConfigPtr()->perfOverlay != 0;
+-  if (Toggle("Frame timings on screen", "Over the game, top-left: where each frame's time goes.", &overlay)) {
++  if (Toggle("Frame timings on screen", "Top-left: where each frame's time goes.", &overlay)) {
+     SIM_GetConfigPtr()->perfOverlay = overlay ? 1 : 0;
+     SaveConfig();
+   }
+@@ -685,8 +667,7 @@
+ #ifdef SDK_BUILD_ANDROID
+   Section("Menus");
+   bool native = sNative;
+-  if (Toggle("Android menus", "These settings in Android's own views: smoother scrolling, the system's fonts and "
+-             "controls. Off: the menus drawn by the game, as on a computer.", &native)) {
++  if (Toggle("Android menus", "Smoother, system-style menus. Off: the game-drawn ones.", &native)) {
+     jvalue arg;
+     arg.z = native ? JNI_TRUE : JNI_FALSE;
+     CallActivity("setNativeSettingsEnabled", "(Z)V", &arg, nullptr);
+@@ -702,7 +683,7 @@
+ #endif
+ 
+   Section("Developer");
+-  if (Button("Developer windows", "The original debug windows: libntr, multiplayer, the game's tools.")) {
++  if (Button("Developer windows", "libntr, multiplayer and game debug tools.")) {
+     Close();
+     SIM::GUI::ShowDeveloperWindows();
+   }
+@@ -736,6 +717,22 @@
+ 
+ } // namespace
+ 
++bool HasLauncher() {
++#ifdef SDK_BUILD_ANDROID
++  static int sLauncher = -1; // asked once: it can't change while the app runs
++  if (sLauncher < 0) {
++    jboolean has = JNI_FALSE;
++    if (!CallActivity("hasCartridges", "()Z", nullptr, &has)) {
++      return false;
++    }
++    sLauncher = has ? 1 : 0;
++  }
++  return sLauncher == 1;
++#else
++  return false;
++#endif
++}
++
+ void AddDisplayViewOptions(void (*draw)()) {
+   for (void (*added)() : sDisplayViewDraws) {
+     if (added == draw) {
+@@ -961,11 +958,11 @@
+   const bool capturing = sCaptureTarget != nullptr;
+ 
+   // L / R: previous / next page
+-  if (!capturing && PadPressed(9) && sPage > 0) {
++  if (!capturing && !InfoOpen() && PadPressed(9) && sPage > 0) {
+     sPage--;
+     sShowList = false;
+   }
+-  if (!capturing && PadPressed(8) && sPage + 1 < (int)sPages.size()) {
++  if (!capturing && !InfoOpen() && PadPressed(8) && sPage + 1 < (int)sPages.size()) {
+     sPage++;
+     sShowList = false;
+   }
+@@ -1008,7 +1005,7 @@
+       ImGui::PopID();
+     }
+     Space(6.0f);
+-    Note("L / R: previous / next page. Right: into the page, B: back to this list.");
++    Note("L / R: switch page");
+     EndPane();
+ 
+     const Page &page = sPages[sPage];
+@@ -1192,7 +1189,14 @@
+     }
+     json += "\"" + name + "\",\"summary\":\"" + summary + "\"}";
+   }
+-  json += "],\"page\":" + std::to_string(sPage) + ",\"list\":" + (sShowList ? "true" : "false") +
++  // The running game, for the header: its cart's folder ("" the data directory) and name
++  const SIM_Cart *cart = SIM_Carts_Current();
++  std::string cartName;
++  for (const char *c = cart->name; *c != '\0'; c++) {
++    cartName += *c == '"' || *c == '\\' ? std::string("\\") + *c : std::string(1, *c);
++  }
++  json += "],\"game\":{\"id\":\"" + std::string(cart->id) + "\",\"name\":\"" + cartName + "\"}";
++  json += ",\"page\":" + std::to_string(sPage) + ",\"list\":" + (sShowList ? "true" : "false") +
+           ",\"capturing\":" + (sCaptureTarget != nullptr ? "true" : "false") + ",\"focus\":" +
+           std::to_string(focusId) + ",\"gen\":" + std::to_string(sNativeGen) + ",\"items\":" + items + "}";
+ 
+--- a/libraries/sim/src/sim_settings_link.cpp
++++ b/libraries/sim/src/sim_settings_link.cpp
+@@ -107,7 +107,7 @@
+   }
+ 
+   const char *label = state == SIM_NET_STATE_HOST ? "Stop hosting" : "Leave";
+-  if (Button(label, "If the game is using the link right now, it shows a communication error.")) {
++  if (Button(label, "A game using the link will show a communication error.")) {
+     SIM_Net_Stop();
+     sStatus.clear();
+   }
+@@ -121,7 +121,7 @@
+   const bool connecting = SIM_Net_IsConnecting() != FALSE;
+   SIM_Net_SetSearching(connecting ? FALSE : TRUE);
+ 
+-  if (Button("Host", "This device waits for the other to join it.", false, !connecting)) {
++  if (Button("Host", "The other device joins this one.", false, !connecting)) {
+     if (SIM_Net_StartHost()) {
+       sStatus.clear();
+     } else {
+@@ -154,7 +154,7 @@
+   snprintf(address, sizeof(address), "%d.%d.%d.%d", sOctets[0], sOctets[1], sOctets[2], sOctets[3]);
+   if (!sAddressOpen) {
+     std::string title = std::string("Join by address: ") + address;
+-    if (Card(title.c_str(), "For a device that isn't found, e.g. on another network through a VPN. Tap to change it")) {
++    if (Card(title.c_str(), "For a device not found, e.g. over a VPN. Tap to change")) {
+       sAddressOpen = true;
+     }
+   } else {
+@@ -176,8 +176,8 @@
+ }
+ 
+ void DrawLinkPlay() {
+-  Note("Trade and battle with another device running this app, the way two DSs link up: one device hosts and the "
+-       "other joins. Both need to be on the same network (the same Wi-Fi, or a VPN such as Tailscale).");
++  Note("Trade and battle with another device running this app: one hosts, one joins, on the same Wi-Fi or a VPN "
++       "such as Tailscale.");
+   const char *hint = SIM_Prj_LinkPlayHint();
+   if (hint != nullptr) {
+     Note(hint);
+--- a/libraries/sim/src/sim_carts.cpp
++++ b/libraries/sim/src/sim_carts.cpp
+@@ -96,6 +96,7 @@
+ bool sSkipPickerOnce = false; // switching games: go straight into the chosen one
+ bool sSoftReset = false;      // this process was started by a soft reset
+ bool sSoftResetNext = false;  // the next one will be
++bool sAddOnStart = false;     // the app's own game picker asked for "Add a game" (carts.ini, used once)
+ int sArgc = 0;
+ char **sArgv = nullptr;
+ 
+@@ -117,6 +118,8 @@
+       sAskAtLaunch = atoi(line + 12) != 0;
+     } else if (strncmp(line, "SkipPickerOnce=", 15) == 0) {
+       sSkipPickerOnce = atoi(line + 15) != 0;
++    } else if (strncmp(line, "AddOnStart=", 11) == 0) {
++      sAddOnStart = atoi(line + 11) != 0;
+     } else if (strncmp(line, "SoftReset=", 10) == 0) {
+       sSoftReset = atoi(line + 10) != 0;
+     }
+@@ -204,13 +207,12 @@
+     ImGui::PopID();
+   }
+   Space(6.0f);
+-  bool add = Button("Add a game", "Another ROM, or a ROM hack like Renegade Platinum: choose a folder with the ROM and "
+-                                  "its patches.");
++  bool add = Button("Add a game", "Another ROM, or a hack like Renegade Platinum.");
+   bool ask = sAskAtLaunch;
+-  if (Toggle("Ask every time the app starts", "Turn off to go straight into the game played last.", &ask)) {
++  if (Toggle("Ask every time the app starts", "Off: the last game played starts.", &ask)) {
+     SIM_Carts_SetAskAtLaunch(ask ? TRUE : FALSE);
+   }
+-  Note("Each game keeps its own saves. Switch any time in Settings > Games.");
++  Note("Each game keeps its own saves. Switch in Settings > Games.");
+   EndScreen();
+ 
+   if (add) {
+@@ -530,8 +532,13 @@
+ 
+   const bool skip = sSkipPickerOnce;
+   sSkipPickerOnce = false;
+-  if (count > 1 && sAskAtLaunch && !skip) {
++  const bool add = sAddOnStart;
++  sAddOnStart = false;
++  if (add || (count > 1 && sAskAtLaunch && !skip)) {
+     sPickerActive = true;
++    if (add) {
++      OpenAdd(nullptr); // closing it leaves the picker, with the games to start
++    }
+     while (sPickerActive) {
+       SIM_Render(nullptr);
+     }
+--- a/libraries/sim/src/sim_carts_add.cpp
++++ b/libraries/sim/src/sim_carts_add.cpp
+@@ -1732,7 +1732,7 @@
+     Note(("Patches: " + sAddedInfo).c_str());
+   }
+   std::string play = "Play " + sAddedName;
+-  if (Button(play.c_str(), PickerActive() ? nullptr : "Your game is saved first when it can be, then the app restarts.",
++  if (Button(play.c_str(), PickerActive() ? nullptr : "Saves your game if it can, then restarts.",
+              true)) {
+     std::string id = sAddedId;
+     sAddedId.clear();
+@@ -1744,7 +1744,7 @@
+     }
+   }
+   SetDefaultFocus();
+-  if (Button(PickerActive() ? "Back to the list" : "Later", "Switch to it any time in Settings > Games.")) {
++  if (Button(PickerActive() ? "Back to the list" : "Later", "Switch any time in Settings > Games.")) {
+     sAddedId.clear();
+     Close();
+   }
+@@ -1772,12 +1772,11 @@
+     sSeed = NewSeed();
+   }
+   Section("Randomizer");
+-  Toggle("Randomize it", "A new adventure: different Pokemon to meet, battle and choose from. The same seed and options "
+-                         "give the same game, on any device.", &sRandomize);
++  Toggle("Randomize it", "Shuffles the Pokemon you meet, battle and choose from.", &sRandomize);
+   if (!sRandomize) {
+     return;
+   }
+-  NumberField("Seed", "Share it to play the same randomized game as a friend.", &sSeed, 1, 99999999);
++  NumberField("Seed", "Same seed and options: same game on any device.", &sSeed, 1, 99999999);
+   if (Button("New seed")) {
+     sSeed = NewSeed();
+   }
+@@ -1797,14 +1796,12 @@
+   }
+   Note(SIM_Prj_AddGameText(SIM_ADD_TEXT_INTRO));
+   if (Button(PickerLabel("Choose a folder"),
+-             "A folder with your " LIBNTR_CARD_GAME_TITLE " ROM and the patches for it (.xdelta). The app works out "
+-             "which patches go on the ROM and which go together.",
++             "Your " LIBNTR_CARD_GAME_TITLE " ROM and its .xdelta patches; the app sorts them out.",
+              false, sWaiting == Waiting::NOTHING)) {
+     ChooseFolder();
+   }
+   SetDefaultFocus();
+-  if (Button("Choose the files one by one", "The ROM, then each patch in the order it goes on. Also for adding a ROM "
+-                                            "as it is.")) {
++  if (Button("Choose the files one by one", "Pick the ROM, then patches in order (or none).")) {
+     sMode = Mode::FILES;
+   }
+   Section(SIM_Prj_AddGameText(SIM_ADD_TEXT_HACK_TITLE));
+@@ -1812,8 +1809,7 @@
+   const SIM_RandomizerOption *options = nullptr;
+   if (SIM_Prj_RandomizerOptions(&options) > 0) {
+     Section("Randomizer");
+-    Note("Any game can be randomized as it's added, hacks too: once the ROM (and patches) are chosen, turn on "
+-         "\"Randomize it\" and pick a seed.");
++    Note("Any game or hack: turn on \"Randomize it\" once its files are chosen.");
+   }
+ }
+ 
+@@ -1841,7 +1837,7 @@
+       for (size_t i = 0; i < plan.patches.size(); i++) {
+         found += (i > 0 ? ", " : "") + plan.patches[i].name;
+       }
+-      found += ". Choose your ROM and they're tried on it.";
++      found += ". Choose your ROM to try them.";
+       Note(found.c_str());
+     }
+     if (Button(PickerLabel("Choose the ROM file"), "Your " LIBNTR_CARD_GAME_TITLE " ROM (.nds), from anywhere.", true,
+@@ -1884,7 +1880,7 @@
+         options.push_back(name.c_str());
+       }
+       Section("Game");
+-      Choice("Which game", "These patches each turn the ROM into a different game: pick one.", &plan.base,
++      Choice("Which game", "Each patch makes a different game.", &plan.base,
+              options.data(), (int)options.size());
+       base = &plan.bases[plan.base];
+     } else if (base != nullptr && base->patch >= 0) {
+@@ -1912,8 +1908,7 @@
+           const Option &option = base->options[group.options[0]];
+           bool on = group.selected > 0;
+           const bool enabled = on || !alone;
+-          std::string help = option.inPlace ? onTop : std::string("Rebuilds the game, so it can't go with the other "
+-                                                                  "extras.");
++          std::string help = option.inPlace ? onTop : std::string("Can't be combined with other extras.");
+           if (Toggle(group.label.c_str(), help.c_str(), &on, enabled)) {
+             group.selected = on ? 1 : 0;
+           }
+@@ -1922,7 +1917,7 @@
+           for (const std::string &choice : group.choices) {
+             options.push_back(choice.c_str());
+           }
+-          Choice(group.label.c_str(), "These change the same thing: pick one, or none.", &group.selected,
++          Choice(group.label.c_str(), "Pick one, or none.", &group.selected,
+                  options.data(), (int)options.size(), !alone);
+         }
+         ImGui::PopID();
+@@ -1945,8 +1940,7 @@
+       for (size_t v = 0; v < base->versionFiles.size(); v++) {
+         names += (v == 0 ? "" : v + 1 == base->versionFiles.size() ? " and " : ", ") + base->versionFiles[v].name;
+       }
+-      std::string text = names + ": both come with the game. Each new game asks which one it uses, and a save keeps "
+-                         "the one it started with.";
++      std::string text = names + ": both included. New games ask which; a save keeps its version.";
+       Note(text.c_str());
+ 
+       static int sMatchedPlan = -1;

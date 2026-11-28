@@ -65,6 +65,16 @@ gen5_sources = [
     'src/ov169/condition_effects.c',
     'src/ov169/field_handlers.c',
     # The trainer AI (overlay 170)
+    # The party list (overlay 165; pokelist.c, plist_menu.c and plist_sys.c are patched, below)
+    'src/ov165/plist_battle.c',
+    'src/ov165/plist_item.c',
+    'src/ov165/plist_message.c',
+    'src/ov165/plist_plate.c',
+    'src/ov165/status_rcv.c',
+    'src/system/app_keycursor.c',
+    'src/system/app_printsys_common.c',
+    'src/system/app_taskmenu.c',
+    'src/system/time_icon.c',
     # The Pokémon summary screen (overlay 207)
     'src/ov207/p_sta_oam.c',
     'src/ov207/p_sta_ribbon.c',
@@ -111,7 +121,6 @@ gen5_sources = [
     'src/gfl/heap_dtcm.c',
     'src/gfl/heapsys.c',
     'src/gfl/msgdata.c',
-    'src/gfl/net.c',
     'src/gfl/net_command.c',
     'src/gfl/net_handle.c',
     'src/gfl/net_irc_wireless.c',
@@ -226,6 +235,11 @@ gen5_patched = [
     'src/gfl/g3d_system.c',           # NitroSystem's name for a G3D file's signature as a u32
     'src/gfl/key.c',                  # The keys the game read (runtime.c)
     'src/gfl/touchpanel.c',           # The touch the game read (runtime.c)
+    'src/gfl/net.c',                  # allocConfigDSSoftwareFeature's alignment through a pointer-sized integer
+    'src/ov165/pokelist.c',           # No DS Protect
+    'src/ov165/plist_menu.c',         # The field moves' list: the Pokemon's own and those HM-free lends
+    'src/ov165/plist_sys.c',          # The Gen 4 games' Rock Smash, Defog, Rock Climb, Whirlpool, Headbutt as field moves
+    'src/ov165/plist_demo.c',         # The form change's particles: their work doubled for 64 bits
     'src/ov168/btlv_effvm.c',         # The SDK's names of a matrix's translation; particle work for 64 bits
     'src/system/mcss.c',              # NitroSystem's names of a node's position; texture coordinates as commands;
                                       # the player's own back sprite (src/player_back.c)
@@ -365,3 +379,9 @@ gen5_battle_prefixed = custom_target('gen5_battle_prefixed',
               find_program('objcopy', 'llvm-objcopy'), find_program('ar', 'llvm-ar'), '@INPUT@', '@OUTPUT@',
               meson.get_compiler('c', native: (build_target == 'linux' or build_target == 'win64')).cmd_array()],
 )
+
+# The game side of the Gen 5 screens shared by the Gen 4 games (game/gen5_game.h): compiled into each game with the
+# game's own flags, not into the library above. C for the game, C++ for its settings pages (libntr's SIM::UI)
+gen5_game_c = files('game/gen5_party.c', 'game/gen5_screens.c', 'game/gen5_summary.c')
+gen5_game_cpp = files('game/gen5_screens_ui.cpp')
+gen5_game_includes = include_directories('api', 'game')

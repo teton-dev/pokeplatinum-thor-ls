@@ -1,0 +1,300 @@
+diff --git a/meson.build b/meson.build
+index d8b91f4..9630225 100644
+--- a/meson.build
++++ b/meson.build
+@@ -59,6 +59,8 @@ port_common_sources = files(
+ )
+ # Widescreen's game-neutral game side (layer recipes, floating windows, BW2's gauges)
+ port_common_sources += files('src/widescreen_layers.c')
++# Nuzlocke mode: the catch status toast beside the area name pop-up
++port_common_sources += files('src/nuzlocke_toast.c')
+ # The Gear needs the game's Gear_* data adapters (port/gear_*.h): a game without them yet leaves it out
+ if get_option('gear')
+     port_common_sources += files('src/gear_ui.cpp')
+diff --git a/include/port/nuzlocke_toast.h b/include/port/nuzlocke_toast.h
+new file mode 100644
+index 0000000..8cc6dca
+--- /dev/null
++++ b/include/port/nuzlocke_toast.h
+@@ -0,0 +1,49 @@
++#ifndef PORT_COMMON_NUZLOCKE_TOAST_H
++#define PORT_COMMON_NUZLOCKE_TOAST_H
++
++// Nuzlocke mode's catch status beside the area name pop-up: a second toast at the top right that slides with the
++// name's, saying what the catch rule says of the area just entered, with the species' party icon. The game-neutral
++// half is here (what is said, the box and its colours, the icon); each game copies it into the free right part of its
++// pop-up's window and prints the lines with its own font.
++
++#include <nitro/types.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// The right 15 tiles of the 32x5 pop-up window
++#define NUZLOCKE_TOAST_TILE_X 17
++#define NUZLOCKE_TOAST_WIDTH  120
++#define NUZLOCKE_TOAST_HEIGHT 40
++
++// The palette index of the text's shadow (background 0: transparent)
++#define NUZLOCKE_TOAST_SHADOW_COLOR 5
++
++// A word to print: "Catch" in black, and the status after it in its colour
++typedef struct NuzlockeToastText {
++    const char *text;
++    int x, y; // in the toast's pixels
++    u8 color; // its palette index
++} NuzlockeToastText;
++
++typedef struct NuzlockeToast {
++    u8 pixels[NUZLOCKE_TOAST_HEIGHT][NUZLOCKE_TOAST_WIDTH]; // palette indices, 0 transparent
++    u16 palette[16];                                         // BGR555
++    NuzlockeToastText words[2];                              // on one line, or on two beside an icon
++} NuzlockeToast;
++
++// A line's width in pixels, in the font the game prints it with
++typedef int (*NuzlockeToastMeasure)(const char *text, void *context);
++
++// The toast for an area (a location name ID), its box from row top to row top + height (to line up with the game's
++// pop-up). FALSE: no catch rule here (the mode off or Simple, no Poke Balls yet): nothing to show.
++// "Catch Available" with Available in green; in yellow, with the species' icon, when only that species may be caught;
++// "Catch Completed" in gray with the icon; "Catch Missed" in red with the icon in gray.
++BOOL NuzlockeToast_Build(NuzlockeToast *toast, u16 location, int top, int height, NuzlockeToastMeasure measure, void *context);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif // PORT_COMMON_NUZLOCKE_TOAST_H
+diff --git a/src/nuzlocke_toast.c b/src/nuzlocke_toast.c
+new file mode 100644
+index 0000000..4e5bd12
+--- /dev/null
++++ b/src/nuzlocke_toast.c
+@@ -0,0 +1,226 @@
++// See include/port/nuzlocke_toast.h
++#include "port/nuzlocke_toast.h"
++
++#include <stdio.h>
++#include <string.h>
++
++#include "port/gear_sprites.h"
++#include "port/nuzlocke.h"
++
++#define RGB555(r, g, b) ((u16)((r) | ((g) << 5) | ((b) << 10)))
++
++enum {
++    COLOR_CLEAR = 0,
++    COLOR_BORDER,
++    COLOR_OUTLINE, // around the border
++    COLOR_BODY,
++    COLOR_TEXT,
++    COLOR_SHADOW = NUZLOCKE_TOAST_SHADOW_COLOR,
++    COLOR_STATUS, // the status word's
++    COLOR_ICON,   // the icon's own colours from here to the palette's end
++};
++
++#define ICON_COLORS  (16 - COLOR_ICON)
++#define ICON_SIZE    GEAR_ICON_WIDTH // its first frame is square
++#define EDGE         3               // outline (1) and border (2)
++#define PADDING      3
++#define ICON_GAP     2
++#define RIGHT_MARGIN 2
++#define LINE_HEIGHT  13
++#define GLYPH_HEIGHT 14
++
++typedef struct IconPixels {
++    u16 color[ICON_SIZE][ICON_SIZE]; // BGR555, 0x8000: transparent
++    int left, top, right, bottom;    // the bounds of what is drawn (right and bottom past the last)
++} IconPixels;
++
++// The species' party icon, in gray for a missed one. FALSE: no such picture (the toast is shown without it)
++static BOOL LoadIcon(u16 species, BOOL gray, IconPixels *icon)
++{
++    static u32 rgba[GEAR_ICON_WIDTH * GEAR_ICON_HEIGHT];
++    if (!GearSprites_Icon(species, 0, FALSE, rgba)) {
++        return FALSE;
++    }
++    icon->left = icon->top = ICON_SIZE;
++    icon->right = icon->bottom = 0;
++    for (int y = 0; y < ICON_SIZE; y++) {
++        for (int x = 0; x < ICON_SIZE; x++) {
++            const u8 *c = (const u8 *)&rgba[y * GEAR_ICON_WIDTH + x]; // R, G, B, A
++            if (c[3] == 0) {
++                icon->color[y][x] = 0x8000;
++                continue;
++            }
++            int r = c[0] >> 3, g = c[1] >> 3, b = c[2] >> 3;
++            if (gray) {
++                // Luminance, a little darker and flatter, as dead Pokemon's icons are
++                r = g = b = 4 + ((r * 77 + g * 151 + b * 28) >> 8) * 3 / 4;
++            }
++            icon->color[y][x] = RGB555(r, g, b);
++            icon->left = x < icon->left ? x : icon->left;
++            icon->top = y < icon->top ? y : icon->top;
++            icon->right = x >= icon->right ? x + 1 : icon->right;
++            icon->bottom = y >= icon->bottom ? y + 1 : icon->bottom;
++        }
++    }
++    return icon->right > icon->left;
++}
++
++static int Distance(u16 a, u16 b)
++{
++    const int r = (a & 31) - (b & 31), g = ((a >> 5) & 31) - ((b >> 5) & 31), bl = ((a >> 10) & 31) - ((b >> 10) & 31);
++    return r * r * 3 + g * g * 6 + bl * bl;
++}
++
++// The icon's colours into the palette's free entries: an icon has up to 15, so the closest pairs are merged (the one
++// on fewer pixels takes the other's colour) until they fit
++static void IconPalette(const IconPixels *icon, u16 *palette)
++{
++    u16 colors[ICON_SIZE * ICON_SIZE];
++    int uses[ICON_SIZE * ICON_SIZE];
++    int count = 0;
++    for (int y = 0; y < ICON_SIZE; y++) {
++        for (int x = 0; x < ICON_SIZE; x++) {
++            const u16 color = icon->color[y][x];
++            if (color & 0x8000) {
++                continue;
++            }
++            int i = 0;
++            while (i < count && colors[i] != color) {
++                i++;
++            }
++            if (i == count) {
++                colors[count] = color;
++                uses[count++] = 0;
++            }
++            uses[i]++;
++        }
++    }
++    while (count > ICON_COLORS) {
++        int keep = 0, drop = 1, best = 0x7FFFFFFF;
++        for (int i = 0; i < count; i++) {
++            for (int j = i + 1; j < count; j++) {
++                const int distance = Distance(colors[i], colors[j]);
++                if (distance < best) {
++                    best = distance;
++                    keep = uses[i] >= uses[j] ? i : j;
++                    drop = uses[i] >= uses[j] ? j : i;
++                }
++            }
++        }
++        uses[keep] += uses[drop];
++        colors[drop] = colors[count - 1];
++        uses[drop] = uses[count - 1];
++        count--;
++    }
++    for (int i = 0; i < count; i++) {
++        palette[COLOR_ICON + i] = colors[i];
++    }
++}
++
++static u8 NearestIconColor(const u16 *palette, u16 color)
++{
++    int best = COLOR_ICON, bestDistance = 0x7FFFFFFF;
++    for (int i = COLOR_ICON; i < 16; i++) {
++        const int distance = Distance(palette[i], color);
++        if (distance < bestDistance) {
++            best = i;
++            bestDistance = distance;
++        }
++    }
++    return (u8)best;
++}
++
++// A rectangle with its four corner pixels cut off
++static void RoundRect(NuzlockeToast *toast, int x, int y, int width, int height, u8 color)
++{
++    for (int row = 0; row < height; row++) {
++        const int inset = row == 0 || row == height - 1 ? 1 : 0;
++        for (int col = inset; col < width - inset; col++) {
++            toast->pixels[y + row][x + col] = color;
++        }
++    }
++}
++
++BOOL NuzlockeToast_Build(NuzlockeToast *toast, u16 location, int top, int height, NuzlockeToastMeasure measure, void *context)
++{
++    u16 species = 0;
++    const int status = Nuzlocke_AreaStatus(location, &species);
++    // The status word's colour: muted, so that it reads on the white box
++    u16 color;
++    const char *word;
++    switch (status) {
++    case NUZLOCKE_CATCH_AVAILABLE:
++        color = RGB555(3, 17, 6); // green
++        word = "Available";
++        break;
++    case NUZLOCKE_CATCH_LIMITED:
++        color = RGB555(21, 14, 0); // yellow, as dark as it stays yellow
++        word = "Available";
++        break;
++    case NUZLOCKE_CATCH_CAUGHT:
++        color = RGB555(12, 12, 14); // gray
++        word = "Completed";
++        break;
++    case NUZLOCKE_CATCH_FAILED:
++        color = RGB555(22, 4, 4); // red
++        word = "Missed";
++        break;
++    default:
++        return FALSE;
++    }
++
++    memset(toast, 0, sizeof(*toast));
++    toast->palette[COLOR_BORDER] = RGB555(19, 20, 21);
++    toast->palette[COLOR_OUTLINE] = RGB555(7, 7, 10);
++    toast->palette[COLOR_BODY] = RGB555(31, 31, 31);
++    toast->palette[COLOR_TEXT] = RGB555(2, 2, 3);
++    toast->palette[COLOR_SHADOW] = RGB555(23, 23, 25);
++    toast->palette[COLOR_STATUS] = color;
++
++    IconPixels icon;
++    const BOOL hasIcon = status != NUZLOCKE_CATCH_AVAILABLE && LoadIcon(species, status == NUZLOCKE_CATCH_FAILED, &icon);
++    toast->words[0].text = "Catch";
++    toast->words[0].color = COLOR_TEXT;
++    toast->words[1].text = word;
++    toast->words[1].color = COLOR_STATUS;
++
++    // One line alone; beside an icon in two, or the longer words would not fit next to the area's name
++    const int widths[2] = { measure("Catch", context), measure(word, context) };
++    const int space = measure("Catch ", context) - widths[0];
++    const int textWidth = !hasIcon ? widths[0] + space + widths[1] : widths[0] > widths[1] ? widths[0] : widths[1];
++    const int iconWidth = hasIcon ? icon.right - icon.left : 0;
++    int width = 2 * (EDGE + PADDING) + textWidth + (hasIcon ? ICON_GAP + iconWidth : 0);
++    const int widest = NUZLOCKE_TOAST_WIDTH - RIGHT_MARGIN;
++    width = width > widest ? widest : width;
++    const int left = widest - width;
++
++    RoundRect(toast, left, top, width, height, COLOR_OUTLINE);
++    RoundRect(toast, left + 1, top + 1, width - 2, height - 2, COLOR_BORDER);
++    RoundRect(toast, left + EDGE, top + EDGE, width - 2 * EDGE, height - 2 * EDGE, COLOR_BODY);
++
++    const int textLeft = left + EDGE + PADDING;
++    const int textTop = top + (height - (hasIcon ? LINE_HEIGHT : 0) - GLYPH_HEIGHT) / 2;
++    for (int i = 0; i < 2; i++) {
++        toast->words[i].x = hasIcon ? textLeft + (textWidth - widths[i]) / 2 : textLeft + i * (widths[0] + space);
++        toast->words[i].y = textTop + (hasIcon ? i * LINE_HEIGHT : 0);
++    }
++
++    if (hasIcon) {
++        IconPalette(&icon, toast->palette);
++        // At the right, its drawn part centred; a tall one may reach over the border
++        const int x0 = left + width - EDGE - PADDING - iconWidth;
++        const int y0 = top + (height - (icon.bottom - icon.top)) / 2;
++        for (int y = icon.top; y < icon.bottom; y++) {
++            for (int x = icon.left; x < icon.right; x++) {
++                const int px = x0 + x - icon.left, py = y0 + y - icon.top;
++                const u16 color = icon.color[y][x];
++                if (!(color & 0x8000) && px >= 0 && px < NUZLOCKE_TOAST_WIDTH && py >= 0 && py < NUZLOCKE_TOAST_HEIGHT) {
++                    toast->pixels[py][px] = NearestIconColor(toast->palette, color);
++                }
++            }
++        }
++    }
++    printf("Nuzlocke toast: area %u, Catch %s, status %d, species %u\n", location, word, status,
++        status == NUZLOCKE_CATCH_AVAILABLE ? 0 : species);
++    return TRUE;
++}

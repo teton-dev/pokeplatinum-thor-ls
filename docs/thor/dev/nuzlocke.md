@@ -359,6 +359,49 @@ The Area tab says what the area's catch is, and the Map tab says it for any part
   world map); a place's status when the area has several maps with different names inside it (a cave's floors); Goldenrod's map
   items; the Gen 5 sprite of a form (the species' is used).
 
+## Forced SET, and the catch status toast (2026-11-27)
+
+The owner: the mode always plays SET (grayed out on the settings page), and entering an area shows its catch status at
+the top right in a toast that slides with the area name's.
+
+**SET.** Every level. Both engines read it as SET while the mode is on (`BattleSystem_GetBattleStyle`, and
+`sBattle.setStyle` for BW2's, in both games); the save's own Battle Style option is not touched, so it comes back when
+the mode is dropped. The "settings page" is the game's own Options screen (the port's Settings have no battle style):
+the Battle Style row is gray, shows SET and takes no key or touch (`applications/options_menu.c`, HGSS
+`options_app.c`). The rules text (Simple's) says it too.
+
+**Toast.** Normal and Hard, once the save has had Poké Balls (Simple has no catch rule, so no toast).
+
+"Catch" is black; the word after it carries the status, in muted colours that read on white. The box and its gray
+border are the same for all (the owner, 2026-11-27: no coloured borders).
+
+| Catch rule (`Nuzlocke_AreaStatus`) | Toast | Word's colour |
+|---|---|---|
+| nothing met | Catch Available | green |
+| missed, Normal (only that species) | Catch Available + its icon | yellow |
+| caught | Catch Completed + its icon | gray |
+| missed, Hard | Catch Missed + its icon in gray | red |
+
+- The renderer is shared: port-common `src/nuzlocke_toast.c` (`port-common_nuzlocke_toast.patch`, the same file in
+  both repos). Each game copies it into its pop-up's window (`overlay005/map_name_popup.c`, HGSS
+  `field/draw_map_name.c`).
+- The pop-up's window is 32 tiles wide and the name's art uses 17, so the toast takes the other 15 (120 px): no new
+  VRAM, and it slides with the name. Beside an icon the words are on two lines; one line would not fit.
+- Its tiles use BG palette 9, the signpost's graphic's: that is loaded each time a signpost opens, and the pop-up is
+  removed before one does.
+- The icon is `GearSprites_Icon` (form 0: the books keep the species only), reduced to the palette's 9 free colors.
+- It stays in the 4:3 middle with widescreen, as the name's pop-up does.
+- Test: `nuzlocke_toast.txt` in each game.
+- Tests: `nuzlocke_toast.txt`, `nuzlocke_set.txt`, `nuzlocke_set_gen5.txt`, `nuzlocke_set_options.txt` in each game
+  (the check is the shots). Platinum's toast test needs `TEST_CONFIG_PRJ='[Cheats] AlwaysCatch=true'`.
+- Found by these tests: HGSS counted a run-from or fled Pokemon as caught (`src/encounter.c` tested the caught
+  outcome's bit, which 5 and 6 share): fixed. Areas already marked that way in a save stay marked.
+- Also fixed (both games): a Master Ball in the game's own engine read before the table of ball modifiers; where
+  that byte was 0 (Eterna's desktop build) the catch math divided by zero (`master_ball.txt`).
+- HGSS's own engine: a catch still reads as caught (`nuzlocke_catch_own.txt`).
+- Not checked: Android and the devices; a double battle; HGSS in widescreen; the matching DS ROM builds (the
+  Options screens' changes rely on `BattleStyleLocked()` being `FALSE` there, outside `SDK_PORT` blocks).
+
 ## Decisions
 
 With the owner (2026-11-13):

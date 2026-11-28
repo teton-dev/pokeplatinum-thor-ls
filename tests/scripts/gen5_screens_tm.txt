@@ -1,0 +1,38 @@
+# Gen 5 screens imply Infinite TM uses (BW2 never uses up a TM; gen5/game/gen5_screens.c): with Gen 5 screens on and
+# Infinite TM uses off, a TM taught from the bag stays in the bag. From the turtwig fixture: TM09 (Bullet Seed, item
+# 336) taught to Turtwig (two moves, nothing to forget). The log: 1 TM09 before and after, Bullet Seed (331) learnt.
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_screens_tm.txt -From turtwig -ConfigPrj 'InfiniteTMs=false'
+gen5-screens on
+mash A until free
+wait 30
+item 336 1
+party
+press X
+wait 60
+press DOWN
+wait 30
+press A
+wait 200
+press RIGHT
+wait 30
+press RIGHT
+wait 30
+press RIGHT
+wait 60
+shot tms
+press A
+wait 60
+press A
+wait 250
+shot party
+press A
+wait 300
+shot taught
+mash A for 300
+wait 60
+mash B for 300
+wait 120
+party
+exit 0

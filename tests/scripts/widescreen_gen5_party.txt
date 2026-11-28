@@ -1,0 +1,23 @@
+# Widescreen on BW2's party list (Settings > Battles > Gen 5 screens), from the start menu, and its Summary. From the
+# turtwig fixture:
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/widescreen_gen5_party.txt -From turtwig `
+#       -Config 'SecondaryScreen=true Widescreen=true WindowWidth=768 WindowHeight=432'
+gen5-screens on
+mash A until free
+wait 30
+press X
+wait 40
+press A
+wait 300
+shot party
+wait 7
+shot party-later
+press A
+wait 90
+press A
+wait 300
+shot summary
+mash B for 200
+exit 0

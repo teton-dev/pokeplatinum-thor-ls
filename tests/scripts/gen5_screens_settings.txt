@@ -1,0 +1,14 @@
+# Settings > Battles > Gen 5 screens in the native settings (libntr's recorder: the same page Android's views show).
+# Turning it on shows the TM warning first (a panel and "Turn it on" / "Cancel"); once on, Settings > Gameplay shows
+# "Infinite TM uses" on and greyed out (enabled false), while the player's own InfiniteTMs stays false. The check is
+# the log's "[native-settings]" JSON. From the turtwig fixture (Platinum) or hg/new-game (HGSS):
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_screens_settings.txt -From turtwig -ConfigPrj 'InfiniteTMs=false' `
+#     -Env @{SIM_NATIVE_SETTINGS='1'; SIM_NATIVE_SETTINGS_EVENTS='toggle @Gen 5 screens 1|pair @Turn it on 1|close|close'}
+mash A until free
+settings Battles
+wait 30
+settings Gameplay
+wait 30
+exit 0

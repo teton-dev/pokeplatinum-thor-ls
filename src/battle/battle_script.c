@@ -4961,7 +4961,7 @@ static BOOL BtlCmd_TrySleepTalk(BattleSystem *battleSys, BattleContext *battleCt
 #include "port/cheats.h"
 #include "port/nuzlocke_mode.h"
 #include "port/sim_config_prj.h"
-int Gear_LevelCap(void);
+#include "port/training_rules_game.h"
 
 // The EXP cheat's multiplier, no further than level 100
 static u32 BattleScript_PortScaleExp(Pokemon *mon, u32 exp)
@@ -4978,33 +4978,6 @@ static u32 BattleScript_PortScaleExp(Pokemon *mon, u32 exp)
     return scaled < maxExp - current ? scaled : maxExp - current;
 }
 
-// See the hard level cap in BtlCmd_GetExp's state machine: the EXP a Pokemon may still
-// gain before reaching the cap
-static u32 BattleScript_PortCapExp(Pokemon *mon, u32 exp)
-{
-    if (exp == 0) {
-        return exp;
-    }
-
-    // The setting's cap, and Nuzlocke mode's (the same, or lower with Hard): the lower one
-    const SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
-    int cap = config != NULL && config->hardLevelCap ? Gear_LevelCap() : 0;
-    const int nuzlockeCap = NuzlockeMode_LevelCap();
-    if (nuzlockeCap > 0 && (cap <= 0 || nuzlockeCap < cap)) {
-        cap = nuzlockeCap;
-    }
-    if (cap <= 0 || cap > MAX_POKEMON_LEVEL) {
-        return exp;
-    }
-
-    const u32 current = Pokemon_GetValue(mon, MON_DATA_EXPERIENCE, NULL);
-    const u32 capExp = Pokemon_GetSpeciesBaseExpAt(Pokemon_GetValue(mon, MON_DATA_SPECIES, NULL), cap);
-    if (current >= capExp) {
-        return 0;
-    }
-
-    return exp < capExp - current ? exp : capExp - current;
-}
 #endif
 
 static const u8 sHPPixelsToFlailPower[][2] = {
@@ -9848,10 +9821,11 @@ static void BattleScript_GetExpTask(SysTask *task, void *inData)
             }
 
 #ifdef SDK_PORT
-            // EXP cheat, then the hard level cap: no EXP past the level of the next gym
-            // leader's strongest
+            // Less Grinding and the EXP cheat, then the level cap (port/training_rules.h): no EXP past the
+            // level of the next gym leader's strongest (or weakest) Pokemon
+            totalExp = TrainingRules_ScaleExp(mon, totalExp);
             totalExp = BattleScript_PortScaleExp(mon, totalExp);
-            totalExp = BattleScript_PortCapExp(mon, totalExp);
+            totalExp = TrainingRules_CapExp(mon, totalExp);
 #endif
             u32 newExp = Pokemon_GetValue(mon, MON_DATA_EXPERIENCE, NULL);
             data->tmpData[GET_EXP_NEW_EXP] = newExp - Pokemon_GetCurrentLevelBaseExp(mon);
@@ -10310,6 +10284,12 @@ static void BattleScript_CalcEffortValues(Party *party, int slot, int species, i
     u16 item;
     int itemEffect;
     int itemPower;
+#ifdef SDK_PORT
+    // No EVs (port/training_rules.h): none gained
+    if (TrainingRules_NoEVs()) {
+        return;
+    }
+#endif
     SpeciesData *personal = SpeciesData_FromMonForm(species, form, HEAP_ID_BATTLE);
     Pokemon *mon = Party_GetPokemonBySlotIndex(party, slot);
     item = Pokemon_GetValue(mon, MON_DATA_HELD_ITEM, NULL);
@@ -11094,7 +11074,13 @@ static int BattleScript_CalcCatchShakes(BattleSystem *battleSys, BattleContext *
             }
             break;
         }
+#ifdef SDK_PORT
+        // The Master Ball is before the table's first ball: the read before the table could be 0, and the catch rate
+        // below then divides by zero (x86 traps). It keeps x1; it always catches anyway (after the shake checks)
+    } else if (battleCtx->msgItemTemp != ITEM_MASTER_BALL) {
+#else
     } else {
+#endif
         ballMod = sBasicBallMod[battleCtx->msgItemTemp - ITEM_ULTRA_BALL];
     }
 

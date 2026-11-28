@@ -1,0 +1,62 @@
+# Nuzlocke mode forces the SET battle style (docs/thor/dev/nuzlocke.md), in Eterna: the save's option is Shift; after
+# the trainer's first Pokemon faints, the next one comes out and the battle asks for a command, with no offer to switch.
+# BW2's engine. The check is the shots (after-*). Control: with "nuzlocke off" in place of "nuzlocke state", they show the
+# offer to switch.
+#
+#   tools/windows/test.ps1 -Script tests/scripts/nuzlocke_set_gen5.txt -From nuz-normal
+gen5-import
+mash A until free
+wait 200
+nuzlocke state
+wait 10
+# level 10: this given Pokemon obeys without a badge
+give 150 10
+lead 1
+learn 94
+wait 40
+gen5-battles on
+battle-style shift
+trainer 246
+until battle timeout 900
+until command timeout 9000
+wait 60
+# A, A: FIGHT, then the first move (Psychic); the extra presses only show the cursor
+press A
+wait 40
+press A
+wait 60
+press A
+wait 20
+wait 90
+stillshot after-01
+wait 90
+stillshot after-02
+wait 90
+stillshot after-03
+wait 90
+stillshot after-04
+wait 90
+stillshot after-05
+wait 90
+stillshot after-06
+wait 90
+stillshot after-07
+wait 90
+stillshot after-08
+wait 90
+stillshot after-09
+wait 90
+stillshot after-10
+wait 90
+stillshot after-11
+wait 90
+stillshot after-12
+wait 90
+stillshot after-13
+wait 90
+stillshot after-14
+wait 90
+stillshot after-15
+wait 90
+stillshot after-16
+exit 0

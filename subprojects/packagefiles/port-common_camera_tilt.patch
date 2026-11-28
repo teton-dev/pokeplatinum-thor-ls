@@ -1,0 +1,44 @@
+--- /dev/null
++++ b/include/port/camera_tilt_angle.h
+@@ -0,0 +1,41 @@
++#ifndef PORT_COMMON_CAMERA_TILT_ANGLE_H
++#define PORT_COMMON_CAMERA_TILT_ANGLE_H
++
++// Camera tilt (Settings > Display, right after Widescreen), both games: the overworld camera a few degrees lower, toward
++// Black 2 and White 2's view, so a little more of what lies ahead shows. The game-neutral part: the setting's levels and
++// words, and which camera angles are tilted. Each game's adapter (Platinum's src/port/camera_tilt.c, HGSS's
++// lib/port/camera_tilt.c) tilts its field camera just before the field map's view is made and puts it back after the
++// map is drawn, so nothing else that reads or sets the camera (cut scenes, encounter effects) sees it. Header only: each
++// game's adapter and settings page include it.
++
++#include <nitro.h>
++
++#define PORT_CAMERA_TILT_LEVELS 3 // 0 standard, 1 slightly lower, 2 lower (the games' CameraTilt= setting)
++
++#define PORT_SETTINGS_CAMERA_TILT "Camera tilt"
++#define PORT_SETTINGS_CAMERA_TILT_HELP                                                                                \
++    "The overworld camera lower, toward Black 2 and White 2's view: a little more of what is ahead shows, a little "  \
++    "less of what is behind."
++#define PORT_SETTINGS_CAMERA_TILT_STANDARD "Standard"
++#define PORT_SETTINGS_CAMERA_TILT_SLIGHTLY "Slightly lower"
++#define PORT_SETTINGS_CAMERA_TILT_LOWER "Lower"
++
++// The pitch to add to a field camera's angle (a DS angle, 0x10000 a turn) for the setting's level, or 0 to leave it as
++// it is. Both games' field cameras look down from a negative pitch (Platinum about -59 degrees, HGSS about -49): adding
++// to it lowers the camera toward the horizon. Only a camera looking down at 30 to 75 degrees with no yaw is tilted, so a
++// scene that set its own angle (a vista, a cut scene, a turned camera) is left as it made it.
++static inline u16 PortCameraTilt_PitchDelta(int level, u16 pitch, u16 yaw)
++{
++    static const int kDegrees[PORT_CAMERA_TILT_LEVELS] = { 0, 6, 12 };
++    if (level <= 0 || level >= PORT_CAMERA_TILT_LEVELS || yaw != 0) {
++        return 0;
++    }
++    const int down = (s16)pitch; // negative: looking down
++    const int low = -(75 * 0x10000) / 360, high = -(30 * 0x10000) / 360;
++    if (down < low || down > high) {
++        return 0;
++    }
++    return (u16)((kDegrees[level] * 0x10000) / 360);
++}
++
++#endif // PORT_COMMON_CAMERA_TILT_ANGLE_H

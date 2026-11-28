@@ -19,6 +19,7 @@
 
 #ifdef SDK_PORT
 #include "port/nuzlocke_mode.h"
+#include "port/training_rules_game.h"
 #endif
 
 #define PP_UP_REQUIREMENT 5 // Moves with fewer max PP can't benefit from PP Ups (e.g. Sketch)
@@ -138,7 +139,7 @@ static u8 UpdatePokemonFriendship(Pokemon *mon, s32 current, s32 change, u16 loc
 u8 Pokemon_CheckItemEffects(Pokemon *mon, u16 itemId, u16 moveSlot, enum HeapID heapID)
 {
 #ifdef SDK_PORT
-    if (NuzlockeMode_RefusesItem(mon, itemId, heapID)) {
+    if (NuzlockeMode_RefusesItem(mon, itemId, heapID) || TrainingRules_RefusesItem(itemId, heapID)) {
         return FALSE;
     }
 #endif
@@ -246,7 +247,7 @@ u8 Party_CheckItemEffectsOnMember(Party *party, u16 itemId, u8 partySlot, u8 mov
 u8 Pokemon_ApplyItemEffects(Pokemon *mon, u16 itemId, u16 moveSlot, u16 location, enum HeapID heapID)
 {
 #ifdef SDK_PORT
-    if (NuzlockeMode_RefusesItem(mon, itemId, heapID)) {
+    if (NuzlockeMode_RefusesItem(mon, itemId, heapID) || TrainingRules_RefusesItem(itemId, heapID)) {
         return FALSE;
     }
 #endif

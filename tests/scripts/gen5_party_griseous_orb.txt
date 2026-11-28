@@ -1,0 +1,62 @@
+# Gen 5 screens: the Griseous Orb through BW2's party list changes Giratina's form as Platinum's own menu does. From the
+# turtwig fixture with a Giratina (487) given second: ITEM > GIVE through Platinum's bag gives it the Orb (112), then
+# ITEM > TAKE takes it back. At the DS's own speed (TestModeSpeed=1): BW2's form change waits for its sound, which plays
+# in real time, so a test running frames faster than that never sees it end.
+# The log: form 0 and nothing held; then form 1 holding 112; then form 0 and nothing held again.
+# Needs the BW2 import in the data folder.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_griseous_orb.txt -From turtwig -Config 'TestModeSpeed=1'
+gen5-screens on
+mash A until free
+wait 30
+give 487 50
+item 112 1
+party
+press X
+wait 40
+press A
+wait 300
+press RIGHT
+wait 20
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+press A
+wait 300
+shot bag
+press A
+wait 120
+press A
+wait 400
+shot given
+mash B for 400
+wait 120
+party
+press X
+wait 40
+press A
+wait 300
+press RIGHT
+wait 20
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+press DOWN
+wait 10
+press A
+wait 400
+shot taken
+mash B for 400
+wait 120
+party
+exit 0

@@ -324,6 +324,24 @@ through gdb). The APK runs on the Thor (first launch and the ROM import done by 
 - Tests: `save_editor.txt` and `debug_window.txt` (`editor` and `debug` commands call the same functions and check
   them). The windows were also clicked through on the desktop build.
 
+### Gameplay settings ported from the Platinum fork (2026-11-27, uncommitted)
+
+Instant text, instant HP and EXP bars, field moves without HMs, *Use another Repel?*, the Exp. Share for the whole
+party and the game clock offset, in *Settings > Gameplay* with the Platinum fork's words, INI keys and defaults (HM-free
+and the Repel question on, the rest off). Words and clock arithmetic: `port-common_gameplay_options.patch`
+(`port/gameplay_options.h`, both repos). Hooks, all in C, so Sacred Gold and Storm Silver's own scripts and text don't
+matter:
+
+- instant text `src/text.c` (`render_text.c`'s two helpers), instant bars `src/battle/battle_hp_bar.c`;
+- HM-free `lib/port/hm_free.c`: surf and waterfall in `field_control.c`, the field scripts through
+  `ScrCmd_GetPartySlotWithMove`, HGSS's party menu and BW2's (`lib/port/gen5_party.c`);
+- the Repel question `lib/port/repel_prompt.c` (from `PlayerStepEvent_RepelCounterDecrement`, else the game's script);
+- the Exp. Share in `BtlCmd_CalcExpGain` and `Task_GetExp`; the clock set before `GF_InitRTCWork`.
+
+As on Platinum, instant text, instant bars and the Exp. Share act in the game's own battle engine, not in BW2's. Not
+ported: Platinum's *Field moves without badges* (a cheat; HGSS has no Cheats page). Test:
+`tests/scripts/gameplay_options.txt` and the test command `gameplay`.
+
 ## Decisions needed from the owner
 
 - ~~Base the work on upstream's `thor-android` HGSS port~~: decided, forked 2026-11-12.

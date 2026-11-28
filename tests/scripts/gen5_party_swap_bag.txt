@@ -1,0 +1,47 @@
+# Gen 5 screens: giving an item to a Pokemon that already holds one, through Platinum's bag. From the turtwig fixture:
+# Turtwig holds a Potion; the bag has one Potion and two Antidotes (18). ITEM > GIVE opens Platinum's bag, an Antidote is
+# picked, BW2's list asks whether to switch, Yes. The log's lines: held 17, 1 Potion before; held 18, 2 Potions after
+# (the Antidotes aren't logged: one left).
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_swap_bag.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+item 17 1
+item 18 2
+hold 17
+party
+press X
+wait 40
+press A
+wait 300
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+press A
+wait 300
+press RIGHT
+wait 60
+press DOWN
+wait 20
+shot bag-antidote
+press A
+wait 120
+press A
+wait 300
+shot gen5-switch-ask
+press A
+wait 200
+shot gen5-switched
+press A
+wait 120
+mash B for 200
+wait 120
+party
+exit 0

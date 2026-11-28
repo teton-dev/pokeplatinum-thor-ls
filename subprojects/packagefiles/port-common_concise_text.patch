@@ -1,0 +1,150 @@
+--- a/include/port/settings_text.h
++++ b/include/port/settings_text.h
+@@ -6,7 +6,8 @@
+ // options are. Each game draws its pages itself (their settings structs differ); options only one game has keep their
+ // words in that game's file.
+ //
+-// Wording: labels say what the player gets, in sentence case, no full stop; help is in full sentences; "Pokemon",
++// Wording: labels say what the player gets, in sentence case, no full stop; help is one short line (what can't be cut
++// to that goes behind the row's "i", SIM::UI::NextInfo), and doesn't explain basic menu controls; "Pokemon",
+ // "Pokedex", "Pokegear" without the accent (as in every label); an experimental feature's help ends in "Experimental."
+ 
+ // --- Pages, most often changed first: libntr's own are Display 40, Sound 50, Controls 60, Link play 68 and
+@@ -42,24 +43,23 @@
+ 
+ // Pokemon names in normal case (port/text_case.h)
+ #define PORT_SETTINGS_NAME_CASE "Pokemon names in normal case"
+-#define PORT_SETTINGS_NAME_CASE_HELP                                                                                  \
++#define PORT_SETTINGS_NAME_CASE_HELP "Pikachu instead of PIKACHU in dialogue, menus and battles."
++#define PORT_SETTINGS_NAME_CASE_INFO                                                                                  \
+     "Pikachu, Mr. Mime and Pokemon instead of PIKACHU, MR. MIME and POKEMON in dialogue, the party, summaries, "      \
+-    "battles and the Pokedex. Menu buttons written in capitals (BAG, POKEMON, SAVE) stay as they are. Nicknames stay " \
+-    "as you typed them, and saves don't change. Only for the unmodified US game: ROM hacks keep their own text."
++    "battles and the Pokedex. Menu buttons written in capitals (BAG, POKEMON, SAVE) and your nicknames stay as "      \
++    "they are, and saves don't change. Unmodified US game only: ROM hacks keep their own text."
+ #define PORT_SETTINGS_NAME_CASE_HACK_HELP "This game is a ROM hack: it keeps its own text."
+ 
+ // --- Display: frame rate (after libntr's own sections) -----------------------------------------------------------
+ #define PORT_SETTINGS_SECTION_FRAME_RATE "Frame rate"
+ #define PORT_SETTINGS_60FPS "60 FPS"
+-#define PORT_SETTINGS_60FPS_HELP \
+-    "Smooth walking and scrolling: the overworld runs at 60 frames a second. Music keeps its speed."
++#define PORT_SETTINGS_60FPS_HELP "Smooth walking and scrolling. Music keeps its speed."
+ #define PORT_SETTINGS_60FPS_SPEED "Keep the real speed"
+-#define PORT_SETTINGS_60FPS_SPEED_HELP "Walking, biking, animations and map props move at the DS speed at 60 FPS."
++#define PORT_SETTINGS_60FPS_SPEED_HELP "Movement and animations stay at DS speed."
+ #define PORT_SETTINGS_60FPS_EVERYWHERE "60 FPS in battles and menus too"
+-#define PORT_SETTINGS_60FPS_EVERYWHERE_HELP "Everything off the overworld then runs twice as fast."
++#define PORT_SETTINGS_60FPS_EVERYWHERE_HELP "Everything outside the overworld then runs twice as fast."
+ #define PORT_SETTINGS_DRAW_EVERY_FRAME "Draw every DS frame"
+-#define PORT_SETTINGS_DRAW_EVERY_FRAME_HELP                                                                         \
+-    "Battles and menus make a new picture every other DS frame; normally only those are drawn, which halves the " \
+-    "work there. Turn this on if something flickers."
++#define PORT_SETTINGS_DRAW_EVERY_FRAME_HELP                                                                           \
++    "Twice the drawing work in battles and menus. Try it if something flickers."
+ 
+ #endif // PORT_COMMON_SETTINGS_TEXT_H
+--- a/include/port/camera_tilt_angle.h
++++ b/include/port/camera_tilt_angle.h
+@@ -14,8 +14,7 @@
+ 
+ #define PORT_SETTINGS_CAMERA_TILT "Camera tilt"
+ #define PORT_SETTINGS_CAMERA_TILT_HELP                                                                                \
+-    "The overworld camera lower, toward Black 2 and White 2's view: a little more of what is ahead shows, a little "  \
+-    "less of what is behind."
++    "Lowers the overworld camera, like Black 2 and White 2: more ahead, less behind."
+ #define PORT_SETTINGS_CAMERA_TILT_STANDARD "Standard"
+ #define PORT_SETTINGS_CAMERA_TILT_SLIGHTLY "Slightly lower"
+ #define PORT_SETTINGS_CAMERA_TILT_LOWER "Lower"
+--- a/src/gear_ui.cpp
++++ b/src/gear_ui.cpp
+@@ -1659,7 +1659,7 @@
+   if (growing == 0) {
+     ImGui::TextDisabled("None planted. Plant berries in soft soil (Plant, from the Berry Pouch) to see them grow here.");
+   } else {
+-    ImGui::TextColored(ImColor(kTextDim), "The soonest ready first. Times go by the game's clock.");
++    ImGui::TextColored(ImColor(kTextDim), "Soonest first, by the game's clock.");
+   }
+   static const char *const kStages[] = {"", "Planted", "Sprouted", "Growing", "Blooming", "Ripe"};
+   const float rowHeight = S(62.0f);
+@@ -3103,7 +3103,6 @@
+   ImGui::PushFont(sBold, S(18.0f));
+   ImGui::TextUnformatted(Gear_PoketchAppName(Gear_PoketchApp()));
+   ImGui::PopFont();
+-  ImGui::TextColored(ImColor(kTextDim), "The buttons at the right switch apps. Tap a tab to go back.");
+ }
+ 
+ // --- bosses ------------------------------------------------------------------------------
+@@ -4152,15 +4151,14 @@
+   ImGui::PopItemWidth();
+   ImGui::EndGroup();
+   ImGui::PopID();
+-  ImGui::TextColored(ImColor(kTextDim), "%s", sPCStatus.empty() ? "Sorting all boxes fills them in order from Box 1. "
+-                                                                  "Eggs go last." : sPCStatus.c_str());
++  ImGui::TextColored(ImColor(kTextDim), "%s", sPCStatus.empty() ? "Sort all fills from Box 1; Eggs last." : sPCStatus.c_str());
+ 
+   DrawPCFind();
+ }
+ 
+ void DrawBag() {
+   DexHeading("Sort the bag");
+-  ImGui::TextWrapped("Every pocket in the order you choose. TMs and berries stay by number, as the game keeps them.");
++  ImGui::TextWrapped("Sorts every pocket. TMs and berries stay by number.");
+   static const char *const kKeys[] = {"By name", "By number"};
+   sBagSortKey = Segments("bagsortkey", kKeys, 2, sBagSortKey);
+   if (WideButton("bagsort", "Sort the bag", true, true)) {
+@@ -4268,7 +4266,7 @@
+   if (ImGui::Button("Settings (switch or add games)...", ImVec2(width, S(40.0f))) && !sDragging) {
+     SIM::Settings::Open("Games");
+   }
+-  ImGui::TextWrapped("The settings open on the top screen (also with the back button or R3).");
++  ImGui::TextWrapped("Opens on the top screen.");
+   ImGui::Dummy(ImVec2(0, S(8.0f)));
+ }
+ 
+@@ -4282,13 +4280,13 @@
+   ImGui::PushFont(sBold, S(18.0f));
+   ImGui::TextUnformatted("Discovery");
+   ImGui::PopFont();
+-  ImGui::TextWrapped("How much the Gear reveals. It never changes the game itself.");
++  ImGui::TextWrapped("What the Gear reveals; the game is unchanged.");
+ 
+   static const char *const names[3] = {"Vanilla", "Guide", "Everything"};
+   static const char *const help[3] = {
+-      "Only what the game tells you: no encounter guide, hidden items or hidden values.",
+-      "Wild encounters here and the map's hidden items; species you haven't seen stay hidden.",
+-      "Everything, including unseen species and IVs/EVs.",
++      "Only what the game tells you.",
++      "Encounters and hidden items; unseen species hidden.",
++      "Also unseen species and IVs/EVs.",
+   };
+   int discovery = Discovery();
+   for (int i = 0; i < 3; i++) {
+@@ -4304,8 +4302,7 @@
+   ImGui::PushFont(sBold, S(18.0f));
+   ImGui::TextUnformatted("Screen");
+   ImGui::PopFont();
+-  ImGui::TextWrapped("Tap Full (or press L3) to give the Gear the whole lower screen, and Split to bring the DS "
+-                     "touch screen back. Battles bring the DS screen back by themselves.");
++  ImGui::TextWrapped("Full / Split (or L3). Battles bring the DS screen back.");
+   bool enabled = config->enabled != FALSE;
+   if (ImGui::Checkbox("Show the Gear on the lower screen", &enabled) && !sDragging) {
+     config->enabled = enabled ? TRUE : FALSE;
+@@ -4314,15 +4311,14 @@
+       SIM_Companion_SetFullScreen(FALSE);
+     }
+   }
+-  ImGui::TextDisabled("Turn it back on in Settings > Gear (back button or R3).");
++  ImGui::TextDisabled("Turn back on in Settings > Gear.");
+ 
+   bool controls = config->battleControls != FALSE;
+   if (ImGui::Checkbox("Battle menu on the Gear", &controls) && !sDragging) {
+     config->battleControls = controls ? TRUE : FALSE;
+     changed = true;
+   }
+-  ImGui::TextWrapped("In battles the Gear takes the whole lower screen with Fight, Bag, Pokemon, Run and your moves "
+-                     "(with their matchups). The DS screen comes back for the bag and the party.");
++  ImGui::TextWrapped("Fight, Bag, Pokemon, Run and moves with matchups, on the whole lower screen.");
+ 
+   if (changed) {
+     PortGame_Config_SetGear(config);

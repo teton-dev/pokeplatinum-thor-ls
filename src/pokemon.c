@@ -42,6 +42,9 @@
 #include "party.h"
 #include "pokemon_anim.h"
 #include "pokemon_sprite.h"
+#ifdef SDK_PORT
+#include "port/text_case.h"
+#endif
 #include "rtc.h"
 #include "sound_chatot.h"
 #include "sound_playback.h"
@@ -60,6 +63,7 @@
 #include "port/cheats.h"
 #include "port/rom_patches.h"
 #include "port/nuzlocke_mode.h"
+#include "port/training_rules_game.h"
 #endif
 
 #define FATEFUL_ENCOUNTER_LOCATION 3002
@@ -488,6 +492,8 @@ static void sub_02073E18(BoxPokemon *boxMon, int monSpecies, int monLevel, int m
         BoxPokemon_SetValue(boxMon, MON_DATA_SPATK_IV, &v2);
         BoxPokemon_SetValue(boxMon, MON_DATA_SPDEF_IV, &v2);
     }
+    // Fixed IVs (port/training_rules.h), over the game's and Nuzlocke mode's
+    TrainingRules_OnMonCreated(boxMon);
 #endif
 
     v1 = SpeciesData_GetSpeciesValue(monSpecies, SPECIES_DATA_ABILITY_1);
@@ -576,6 +582,7 @@ void Pokemon_InitAndCalcStats(Pokemon *mon, u16 monSpecies, u8 monLevel, u32 mon
             Pokemon_SetValue(mon, MON_DATA_HP_IV + i, &iv);
         }
     }
+    TrainingRules_OnMonCreated(Pokemon_GetBoxPokemon(mon)); // and Fixed IVs over its stored ones
 #endif
     Pokemon_CalcLevelAndStats(mon);
 }
@@ -1117,7 +1124,17 @@ static u32 BoxPokemon_GetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam 
             String_Copy(dest, string);
             String_Free(string);
         } else {
+#ifdef SDK_PORT
+            // Pokémon names in normal case: a Pokémon without a nickname shows its species' name as the text does
+            charcode_t shown[MON_NAME_LEN + 1];
+            memcpy(shown, monDataBlockC->nickname, sizeof(monDataBlockC->nickname));
+            if (!monDataBlockB->hasNickname) {
+                TextCase_DisplayNickname(monDataBlockA->species, shown, NELEMS(shown));
+            }
+            String_CopyChars(dest, shown);
+#else
             String_CopyChars(dest, monDataBlockC->nickname);
+#endif
         }
         break;
 
@@ -1669,6 +1686,29 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
         monDataBlockB->unused2 = *u16Value;
         break;
 
+#ifdef SDK_PORT
+    // Pokémon names in normal case: the shown form of the species' name (a naming screen's default, a name read
+    // back) is saved as the cart's own, so saves and the "has a nickname" test stay the vanilla game's
+    case MON_DATA_NICKNAME_AND_FLAG:
+    case MON_DATA_NICKNAME: {
+        charcode_t name[NELEMS(monDataBlockC->nickname) + 1];
+        memcpy(name, u16Value, sizeof(monDataBlockC->nickname));
+        name[NELEMS(monDataBlockC->nickname)] = CHAR_EOS;
+        if (param == MON_DATA_NICKNAME_AND_FLAG || !monDataBlockB->hasNickname) {
+            TextCase_StoreNickname(monDataBlockA->species, name, NELEMS(name));
+        }
+        if (param == MON_DATA_NICKNAME_AND_FLAG) {
+            charcode_t baseName[MON_NAME_LEN + 1];
+
+            MessageLoader_GetSpeciesName(monDataBlockA->species, HEAP_ID_SYSTEM, baseName);
+            monDataBlockB->hasNickname = CharCode_Compare(baseName, name);
+        }
+        for (int i = 0; i < NELEMS(monDataBlockC->nickname); i++) {
+            monDataBlockC->nickname[i] = name[i];
+        }
+        break;
+    }
+#else
     case MON_DATA_NICKNAME_AND_FLAG: {
         charcode_t baseName[MON_NAME_LEN + 1];
 
@@ -1681,7 +1721,26 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
             monDataBlockC->nickname[i] = u16Value[i];
         }
         break;
+#endif
 
+#ifdef SDK_PORT
+    case MON_DATA_NICKNAME_STRING_AND_FLAG:
+    case MON_DATA_NICKNAME_STRING: {
+        charcode_t name[NELEMS(monDataBlockC->nickname)];
+        String_ToChars(value, name, NELEMS(name));
+        if (param == MON_DATA_NICKNAME_STRING_AND_FLAG || !monDataBlockB->hasNickname) {
+            TextCase_StoreNickname(monDataBlockA->species, name, NELEMS(name));
+        }
+        if (param == MON_DATA_NICKNAME_STRING_AND_FLAG) {
+            charcode_t baseName[MON_NAME_LEN + 1];
+
+            MessageLoader_GetSpeciesName(monDataBlockA->species, HEAP_ID_SYSTEM, baseName);
+            monDataBlockB->hasNickname = CharCode_Compare(baseName, name);
+        }
+        memcpy(monDataBlockC->nickname, name, sizeof(monDataBlockC->nickname));
+        break;
+    }
+#else
     case MON_DATA_NICKNAME_STRING_AND_FLAG: {
         charcode_t baseName[MON_NAME_LEN + 1];
         charcode_t nickname[MON_NAME_LEN + 1];
@@ -1695,6 +1754,7 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
     case MON_DATA_NICKNAME_STRING:
         String_ToChars(value, monDataBlockC->nickname, NELEMS(monDataBlockC->nickname));
         break;
+#endif
 
     case MON_DATA_UNUSED_121:
         monDataBlockC->unused = *u8Value;
@@ -1835,6 +1895,10 @@ static void BoxPokemon_SetDataInternal(BoxPokemon *boxMon, enum PokemonDataParam
 
         String_ToChars(string, monDataBlockC->nickname, NELEMS(monDataBlockC->nickname));
         String_Free(string);
+#ifdef SDK_PORT
+        // (the species name bank's String reads are shown text: saved as on the cart)
+        TextCase_StoreNickname(monDataBlockA->species, monDataBlockC->nickname, NELEMS(monDataBlockC->nickname));
+#endif
 
         break;
     }

@@ -1,0 +1,23 @@
+# Gen 5 screens: field moves without HMs (Settings > Gameplay, on by default) in BW2's party list. The first Pokemon
+# knows no field move; with the HM01 (Cut) in the bag it is offered Cut anyway (Fly is lent too: it can be used
+# anywhere with its HM). From the turtwig fixture; here, with no HM in the bag, nothing is lent, so the test gives
+# HM02 (Fly, item 421) first: Fly shows in the Pokemon's FIELD MOVES, and without its badge Platinum's check refuses
+# it with BW2's message.
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_hmfree.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+item 421 1
+app party-field
+wait 300
+press A
+wait 90
+shot gen5-hmfree-menu
+press DOWN
+wait 10
+press A
+wait 90
+shot gen5-hmfree-fly
+exit 0

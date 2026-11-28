@@ -1469,6 +1469,24 @@ void FieldSystem_OpenMoveReminderMenu(FieldSystem *fieldSystem, MoveReminderData
     FieldSystem_StartChildProcess(fieldSystem, &template, moveReminderData);
 }
 
+#ifdef SDK_PORT
+MoveReminderData *FieldSystem_OpenMoveReminderMenuForMon(FieldSystem *fieldSystem, u8 isMoveTutor, Pokemon *mon, u16 *moves)
+{
+    MoveReminderData *data = MoveReminderData_Alloc(HEAP_ID_FIELD3);
+
+    data->mon = mon;
+    data->trainerInfo = SaveData_GetTrainerInfo(FieldSystem_GetSaveData(fieldSystem));
+    data->options = SaveData_GetOptions(fieldSystem->saveData);
+    // The menu reads the list until it ends, so the data keeps it (the original freed it right after starting the
+    // menu, which then read freed memory)
+    data->moves = moves;
+    data->isMoveTutor = isMoveTutor;
+
+    FieldSystem_OpenMoveReminderMenu(fieldSystem, data);
+    return data;
+}
+#endif
+
 void FieldTask_PlayBoatCutscene_CanalaveShip(FieldSystem *fieldSystem, void *taskEnv)
 {
     FS_EXTERN_OVERLAY(cutscenes);

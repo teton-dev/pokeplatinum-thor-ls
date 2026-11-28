@@ -67,6 +67,11 @@ BOOL ScrCmd_CheckHasLearnableReminderMoves(ScriptContext *ctx)
 static void OpenMenu(ScriptContext *ctx, u16 isMoveTutor, Pokemon *mon, u16 *moves)
 {
     void **partyManagementData = FieldSystem_GetScriptMemberPtr(ctx->fieldSystem, SCRIPT_MANAGER_PARTY_MANAGEMENT_DATA);
+#ifdef SDK_PORT
+    // The data owns moves (freed with it by CheckLearned...Move): the menu reads it until it ends
+    *partyManagementData = FieldSystem_OpenMoveReminderMenuForMon(ctx->fieldSystem, isMoveTutor, mon, moves);
+    ScriptContext_Pause(ctx, ScriptContext_WaitForApplicationExit);
+#else
     MoveReminderData *data = MoveReminderData_Alloc(HEAP_ID_FIELD3);
     *partyManagementData = data;
 
@@ -79,6 +84,7 @@ static void OpenMenu(ScriptContext *ctx, u16 isMoveTutor, Pokemon *mon, u16 *mov
     FieldSystem_OpenMoveReminderMenu(ctx->fieldSystem, data);
     ScriptContext_Pause(ctx, ScriptContext_WaitForApplicationExit);
     Heap_Free(moves);
+#endif
 }
 
 BOOL ScrCmd_220(ScriptContext *ctx)

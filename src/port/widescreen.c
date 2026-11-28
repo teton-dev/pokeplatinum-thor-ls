@@ -1,6 +1,7 @@
 // Widescreen overworld (experimental); see include/port/widescreen.h
 #include "port/widescreen.h"
 #include "port/enhanced_graphics.h"
+#include "port/widescreen_layers.h"
 
 #include <nitro.h>
 #include <string.h>
@@ -17,6 +18,12 @@
 #include "applications/bag/application.h"
 #include "applications/journal_display/journal_controller.h"
 #include "applications/naming_screen.h"
+#include "applications/options_menu.h"
+#include "applications/pokedex/pokedex_main.h"
+#include "applications/rowan_intro/main.h"
+#include "applications/title_screen.h"
+#include "applications/trainer_case/main.h"
+#include "main_menu/application_template.h"
 #include "applications/party_menu/main.h"
 #include "applications/pc_boxes/box_app_manager.h"
 #include "constdata/const_020F410C.h"
@@ -30,9 +37,12 @@
 #include "sprite_system.h"
 #ifdef GEN5_BATTLES
 #include "port/gen5_battle.h"
+#include "gen5_screens.h"
 #include "port/gen5_summary.h"
 #endif
 
+#include "bg_window.h"
+#include "evolution.h"
 #include "camera.h"
 #include "start_menu.h"
 
@@ -123,15 +133,6 @@ static BOOL Gen5PostBattleScreenShown(void)
 #endif
 }
 
-static BOOL Gen5EvolutionShown(void)
-{
-#ifdef GEN5_BATTLES
-    return Gen5Battle_EvolutionShown();
-#else
-    return FALSE;
-#endif
-}
-
 static BOOL Gen5MoveBgShown(void)
 {
 #ifdef GEN5_BATTLES
@@ -157,14 +158,15 @@ static BOOL WideApplication(u8 *edgeBgs, u8 *edgeMirrorBgs)
     sStripeColumn = 255.0f / 256.0f;
     *edgeBgs = 0x0F;
     *edgeMirrorBgs = 0;
+    if (Evolution_PortShown()) {
+        // The evolution scene (after a battle in either engine, after a trade): its backdrop (BG3) is a dome of
+        // colour, symmetrical, whose rightmost columns are dark: both sides repeat a column near its left edge
+        // (mirrored, it showed a seam; its tilemap's other half isn't part of the picture)
+        sStripeBgs = 1 << 3;
+        sStripeColumn = 2.5f / 256.0f;
+        return TRUE;
+    }
     if (Gen5PostBattleScreenShown()) {
-        if (Gen5EvolutionShown()) {
-            // The evolution scene's backdrop (BG3) is a dome of colour, symmetrical, whose rightmost columns are
-            // dark: both sides repeat a column near its left edge (mirrored, it showed a seam; its tilemap's other
-            // half isn't part of the picture)
-            sStripeBgs = 1 << 3;
-            sStripeColumn = 2.5f / 256.0f;
-        }
         return TRUE;
     }
     FieldSystem *fieldSystem = DEBUG_GetFieldSystem();
@@ -179,9 +181,76 @@ static BOOL WideApplication(u8 *edgeBgs, u8 *edgeMirrorBgs)
         sStripeBgs = 1 << 3;
         return TRUE;
     }
+    // The Pokedex (its backdrop BG3), the Trainer Card (its paper, BG1) and the options (BG2, the gray of its title
+    // bar): the backdrop alone continues, the panels and text stay in the 4:3 middle
+    if (init == (OverlayFunc)PokedexMain_Init) {
+        *edgeBgs = 1 << 3;
+        return TRUE;
+    }
+    if (init == TrainerCaseApp_Init) {
+        // (the paper's right edge column is dark: both sides repeat a column near its left edge)
+        *edgeBgs = 1 << 1;
+        sStripeBgs = 1 << 1;
+        sStripeColumn = 2.5f / 256.0f;
+        return TRUE;
+    }
+    if (init == OptionsMenu_Init) {
+        *edgeBgs = 1 << 2;
+        return TRUE;
+    }
     return init == gBagApplicationTemplate.init || init == (OverlayFunc)JournalController_Init
         || init == TownMap_Init || init == BoxAppMan_Init
         || init == gPokemonSummaryScreenApp.init || init == gNamingScreenAppTemplate.init;
+}
+
+// The opening's template (game_opening/ov77_021D25B0.c; main.c declares it the same way)
+extern const ApplicationManagerTemplate gOpeningCutsceneAppTemplate;
+BOOL GameOpening_PortPastLogo(ApplicationManager *appMan);
+
+// The main loop's own screens, off the field map (Main_PortRunningApp): which of their BG layers fill the sides. Found
+// by trying each layer on the shots (docs/thor/dev/widescreen.md)
+static BOOL MainScreenLayers(u8 *wideBgs, u8 *edgeBgs)
+{
+    const ApplicationManager *app = Main_PortRunningApp();
+    if (app == NULL) {
+        return FALSE;
+    }
+    const OverlayFunc init = app->template.init;
+    if (init == gOpeningCutsceneAppTemplate.init) {
+        switch (app->procState) {
+        case 1:
+            // The copyright and Game Freak's logo: the backdrop's (BG3) red edges continue to the screen's
+            *edgeBgs = 1 << 3;
+            return TRUE;
+        case 2:
+            // The city the player runs through and the bands the starters cross: their layers scroll and repeat,
+            // drawn across the whole width from their tilemaps. Before them the Pokemon logo stays 4:3: it is on
+            // black, and its bubbles (3D) left pieces at the sides of a wide scene
+            if (!GameOpening_PortPastLogo((ApplicationManager *)app)) {
+                return FALSE;
+            }
+            *wideBgs = (1 << 1) | (1 << 2) | (1 << 3);
+            return TRUE;
+        default:
+            return FALSE;
+        }
+    }
+    if (init == gTitleScreenAppTemplate.init) {
+        // The white frame with its red trim (BG1) continues; the logo stays (its tilemap holds other pictures past
+        // the screen: not drawn wide)
+        *edgeBgs = 1 << 1;
+        return TRUE;
+    }
+    if (init == gMainMenuAppTemplate.init) {
+        // CONTINUE, NEW GAME...: its blue is the backdrop colour, which a wide scene shows across the sides by itself
+        return TRUE;
+    }
+    if (init == RowanIntro_Init) {
+        // The yellow backdrop (BG3); the text box and the menus stay in the middle
+        *edgeBgs = 1 << 3;
+        return TRUE;
+    }
+    return FALSE;
 }
 
 // The HP box end cap (5x33, RGB, pure white is transparent): the enemy's box gets it at its left end, the player's
@@ -282,8 +351,28 @@ static void UpdateHealthboxCaps(BOOL wideBattle)
     SIM_SetWidescreenStamps(3, stamps, count);
 }
 
+// The field's windows layer (BG3) for Widescreen_AddFloatingWindows: the start menu's icons and cursor (sprites) move
+// with the windows on the right while it is open
+static void AddFloatingWindows(WideLayers *layers, FieldSystem *fieldSystem)
+{
+    BgConfig *bgConfig = fieldSystem->bgConfig;
+    if (bgConfig == NULL) {
+        return;
+    }
+    const Background *bg = &bgConfig->bgs[BG_LAYER_MAIN_3];
+    if (bg->tilemapBuffer == NULL || bg->xOffset != 0 || bg->yOffset != 0) {
+        return;
+    }
+    const int widthTiles = bg->screenSize == BG_SCREEN_SIZE_512x256 || bg->screenSize == BG_SCREEN_SIZE_512x512 ? 64 : 32;
+    Widescreen_AddFloatingWindows(layers, bg->tilemapBuffer, widthTiles, BG_LAYER_MAIN_3,
+        StartMenu_PortIsOpen(fieldSystem) ? 0x0F : 0);
+}
+
 void Widescreen_Update(void)
 {
+    // The stripes are a screen's own (WideApplication sets them): none unless it does this frame
+    sStripeBgs = 0;
+    sStripeColumn = 255.0f / 256.0f;
     FieldSystem *fieldSystem = ShownFieldSystem();
     u8 objWrap = 0;
     u8 wideBgs = 0;
@@ -305,6 +394,20 @@ void Widescreen_Update(void)
     UpdateHealthboxCaps(wideBattle);
     u8 edgeMirrorBgs = 0;
     BOOL scale3D = FALSE;
+#ifdef GEN5_BATTLES
+    // BW2's party screen (Settings > Battles > Gen 5 screens): the layers it wants, shared with HGSS
+    // (gen5/game/gen5_screens.c). Before WideApplication, which would take it for Platinum's party menu (the same
+    // template)
+    Gen5ScreensWide gen5Wide;
+    if (!wide && Gen5Screens_PartyWide(&gen5Wide)) {
+        wide = TRUE;
+        scale3D = gen5Wide.scale3D;
+        wideBgs = gen5Wide.wideBgs;
+        edgeBgs = gen5Wide.edgeBgs;
+        edgeMirrorBgs = gen5Wide.edgeMirrorBgs;
+        sStripeBgs = 0;
+    } else
+#endif
     if (!wide && WideApplication(&edgeBgs, &edgeMirrorBgs)) {
         wide = TRUE;
         // A screen's 3D sprites (the PC's and Summary's Pokemon) are placed as 2D: libntr keeps them in the 4:3 middle
@@ -316,27 +419,41 @@ void Widescreen_Update(void)
             edgeBgs &= ~(1 << 3);
         }
     }
+    if (!wide && fieldSystem == NULL && MainScreenLayers(&wideBgs, &edgeBgs)) {
+        // The opening, the title screen, Prof. Rowan's introduction: their 3D (if any) placed for 4:3 is kept so
+        wide = TRUE;
+        scale3D = TRUE;
+    }
+    WideLayers layers = { 0 };
     // Platinum's battle draws its Pokemon as 3D quads for a 4:3 screen: narrowed so they keep their shape
-    SIM_SetWidescreenSceneOptions(scale3D || wideBattle, wideBgs);
-    SIM_SetWidescreenObjWrap(objWrap);
-    SIM_SetWidescreenBgMirror(mirrorBgs);
+    layers.scale3D = scale3D || wideBattle;
+    layers.wideBgs = wideBgs;
+    layers.objWrap = objWrap;
+    layers.mirrorBgs = mirrorBgs;
     // BW2's text box (BG1) reaches the edges of the wide screen, its text staying in the middle; so do the ability
     // pop-up's bar and the full-screen moves' backgrounds (Waterfall's water: BG2 or BG3), whose sides mirror the
-    // picture where they are patterns
+    // picture where they are patterns. Its HP gauges go a little into the sides
     if (Gen5BattleShown()) {
         edgeBgs |= (1 << 1) | (1 << 2) | (1 << 3);
         if (Gen5MoveBgShown()) {
             edgeMirrorBgs |= (1 << 3);
         }
+        Widescreen_AddGen5GaugeShifts(&layers);
     }
-    SIM_SetWidescreenBgEdgeExtend(edgeBgs);
-    SIM_SetWidescreenBgEdgeMirror(edgeMirrorBgs);
-    SIM_SetWidescreenBgStripe(wide ? sStripeBgs : 0, sStripeColumn);
+    layers.edgeBgs = edgeBgs;
+    layers.edgeMirrorBgs = edgeMirrorBgs;
+    layers.stripeBgs = sStripeBgs;
+    layers.stripeColumn = sStripeColumn;
     // and the party balls' bar, sprites of priority 0 (the Elite Four's and the Champion's encounter effect: its band's
     // halves, sprites of priority 2, reach the edges) that touch the picture's edges (the other priorities hold the
     // gauges, whose edge pixels would smear)
-    SIM_SetWidescreenObjEdgeExtend(Gen5BattleShown() ? 0x01 : (EncounterEffect_PortEliteFourPlaying() ? 0x04 : 0));
-    SIM_SetWidescreenScene(wide);
+    layers.objEdge = Gen5BattleShown() ? 0x01 : (EncounterEffect_PortEliteFourPlaying() ? 0x04 : 0);
+    // The field's floating windows (BG3: the save window, the start menu with its icons, Yes/No) to the wide screen's
+    // edges
+    if (fieldSystem != NULL && !Gen5BattleShown() && Gear_ActiveBattleSystem() == NULL) {
+        AddFloatingWindows(&layers, fieldSystem);
+    }
+    Widescreen_ApplyLayers(wide, &layers);
     EnhancedGraphics_Update(!Gen5BattleShown() && Gear_ActiveBattleSystem() == NULL ? fieldSystem : NULL);
 }
 

@@ -1,0 +1,17 @@
+# Widescreen on the title screen and the main menu (CONTINUE), then the overworld it loads (the check is the shots).
+# From turtwig, with widescreen on:
+#   TEST_CONFIG='SecondaryScreen=true Widescreen=true WindowWidth=768 WindowHeight=432'
+# The opening runs 2430 frames, then the title screen
+wait 3100
+stillshot title
+press START
+wait 60
+stillshot main-menu-1
+wait 120
+stillshot main-menu-2
+wait 320
+stillshot main-menu
+mash A until free
+wait 30
+stillshot overworld
+exit 0

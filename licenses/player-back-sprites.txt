@@ -12,11 +12,21 @@ Files:
 Credits:
   Dawn: PokemonBrendan
   Lucas: tebited15
-  Ethan, Lyra: the owner's sheets (artists to be credited here)
+  Ethan: custom art made for this fork
+  Lyra: JustabombYT, edited by MasterVictini
+    "Pokemon BW Lyra Backsprite",
+    https://www.deviantart.com/justabombyt/art/Pokemon-BW-Lyra-Backsprite-304803590
 
-This is original art, not taken from any game. It was commissioned by the owner of this fork, and it is included in
-this repository, and built into the app, with the owner's permission. It is not covered by the repository's MIT
-license or by the GPL of the Gen 5 battle code: ask the owner and the artists before using it anywhere else.
+All four are works in progress and will be updated.
+
+Dawn and Lucas were commissioned by the owner of this fork, and are included in this repository, and built into the
+app, with the owner's permission.
+
+Lyra's artist asks in the artwork's description to be credited by anyone who uses it. The page shows no license
+(read 2026-11-27).
+
+None of this art is covered by the repository's MIT license or by the GPL of the Gen 5 battle code: ask the owner and
+the artists before using it anywhere else.
 
 The characters drawn, Lucas, Dawn, Ethan and Lyra, are Nintendo, Game Freak and Creatures' Pokémon characters. This project is
 not affiliated with or endorsed by them.

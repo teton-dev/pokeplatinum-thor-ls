@@ -1,4 +1,7 @@
 #include "battle/battle_lib.h"
+#ifdef SDK_PORT
+#include "port/text_case.h"
+#endif
 
 #include <nitro.h>
 #include <string.h>
@@ -160,6 +163,12 @@ void BattleSystem_InitBattleMon(BattleSystem *battleSys, BattleContext *battleCt
     Pokedex_HeightWeightData_Release(heightWeightData);
     Pokedex_HeightWeightData_Free(heightWeightData);
     Pokemon_GetValue(mon, MON_DATA_NICKNAME, battleCtx->battleMons[battler].nickname);
+#ifdef SDK_PORT
+    // Pokémon names in normal case: the battle shows the name from here (never saved)
+    if (!Pokemon_GetValue(mon, MON_DATA_HAS_NICKNAME, NULL)) {
+        TextCase_DisplayNickname(battleCtx->battleMons[battler].species, battleCtx->battleMons[battler].nickname, NELEMS(battleCtx->battleMons[battler].nickname));
+    }
+#endif
     Pokemon_GetValue(mon, MON_DATA_OT_NAME, battleCtx->battleMons[battler].OTName);
 
     battleCtx->battleMons[battler].timesDamaged = 0;

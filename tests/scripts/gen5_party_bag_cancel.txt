@@ -1,0 +1,31 @@
+# Gen 5 screens: leaving Platinum's bag without picking an item, from BW2's party list's GIVE: back to BW2's list,
+# nothing changed. From the turtwig fixture: held 0 and 3 Potions before and after.
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_bag_cancel.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+item 17 3
+party
+press X
+wait 40
+press A
+wait 300
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+press A
+wait 300
+press B
+wait 300
+shot gen5-back
+mash B for 200
+wait 120
+party
+exit 0

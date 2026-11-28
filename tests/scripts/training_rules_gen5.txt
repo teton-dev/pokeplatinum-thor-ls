@@ -1,0 +1,45 @@
+# The training rules (docs/thor/dev/training-rules.md) in Black 2 and White 2's engine, with Gen 5 battles on. From
+# turtwig (Roark next: the Standard cap is 14). The checks are the "[test] party" lines and "Gen 5: level cap":
+# - a level 5 Bidoof (Tackle) beats a wild level 2 Bidoof with nothing on: it gains EXP and its 1 HP EV;
+# - No EVs (its EVs cleared) and Less Grinding on: the same battle gives no EV and twice the EXP (BW2's EXP depends on
+#   both levels, which are the same);
+# - a level 14 Bidoof gains no EXP with the Standard cap ("Gen 5: level cap 14").
+#
+#   tools\windows\test.ps1 -Script tests/scripts/training_rules_gen5.txt -From turtwig
+
+gen5-import
+gen5-battles on
+mash A until free
+give 399 5
+lead 1
+learn 33
+party
+wild 399 2
+until battle
+until command
+wait 60
+mash A until free timeout 9000
+party
+training noevs on
+wait 10
+training grind on
+party
+wild 399 2
+until battle
+until command
+wait 60
+mash A until free timeout 9000
+party
+training grind off
+training cap standard
+give 399 14
+lead 2
+learn 33
+wild 399 2
+until battle
+until command
+wait 60
+mash A until free timeout 9000
+party
+training state
+exit 0

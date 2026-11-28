@@ -53,6 +53,14 @@ widescreen.
 - HeartGold/SoulSilver shares libntr: effects written against libntr's renderer should work in both games, with
   each game supplying its own map and time data.
 - Record here any rendering finding from the other work that matters for this (depth, clipping, 2D overlays).
+- **Every effect reads its setting through `SIM_EnhancedOn(setting)`** (libntr's `sim.h`, `libntr_fast_forward.patch`,
+  2026-11-27), in libntr and in port-common's game side alike: it is 0 while fast-forward runs, so the effects are
+  left out then (the owner's request: speed on weaker devices) and come back with the first frame after. A setting read
+  directly stays on during fast-forward. Latched once a frame at the end of `SIM_Render`; anything an effect caches
+  across frames must be valid again on resume (the baked water is invalidated there). The water band's rows read the
+  setting directly on purpose (no framebuffer rebuild at each switch). Tests: `fast_forward_enhanced.txt` (both games).
+- `thor-dev-egt/mkpatch.sh` diffs the libntr checkout against its own 11-27 base copy into `libntr_enhanced_tuning.patch`:
+  rerunning it now would pull `libntr_fast_forward.patch`'s edits into the tuning patch too. Refresh its base first.
 
 ## Findings
 

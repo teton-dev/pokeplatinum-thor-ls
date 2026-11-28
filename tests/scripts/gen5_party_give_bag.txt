@@ -1,0 +1,47 @@
+# Gen 5 screens: giving an item from BW2's party list through Platinum's own bag, from the real start menu. From the
+# turtwig fixture: three Potions in the bag, X > POKEMON (BW2's list), Turtwig's ITEM > GIVE, which opens Platinum's bag;
+# a Potion picked there comes back to BW2's list, which gives it. The log's party lines show the held item and the
+# bag's Potions before (none, 3) and after (17, 2).
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_give_bag.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+item 17 3
+party
+press X
+wait 40
+shot start-menu
+press A
+wait 300
+shot gen5-party
+press A
+wait 90
+shot gen5-party-menu
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+shot gen5-item-menu
+press A
+wait 300
+shot bag
+press RIGHT
+wait 60
+shot bag-medicine
+press A
+wait 120
+shot bag-picked
+press A
+wait 300
+shot gen5-given
+press A
+wait 120
+shot gen5-after
+mash B for 200
+wait 120
+party
+exit 0

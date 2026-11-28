@@ -1,0 +1,25 @@
+--- a/libraries/sim/src/sim_g2.cpp
++++ b/libraries/sim/src/sim_g2.cpp
+@@ -70,13 +70,15 @@
+ // starts at the screen's left edge (0) continues across the left side, and one that reaches its
+ // right edge (255) across the right side (the HM cut-in's band spans the whole screen)
+ static bool WideWindowContains(int screenX, int left, int right) {
+-  if (sWideOut != nullptr) {
+-    if (left == 0 && screenX < 0) {
+-      screenX = 0;
+-    }
+-    if (right >= SIM_NDS_SCREEN_WIDTH - 1 && screenX >= SIM_NDS_SCREEN_WIDTH - 1) {
+-      screenX = SIM_NDS_SCREEN_WIDTH - 2;
+-    }
++  if (sWideOut != nullptr && left == 0 && screenX < 0) {
++    screenX = 0;
++  }
++  // A window to x2 = 255 is the DS's widest (its right edge is exclusive: the picture's last column stays outside, at
++  // the DS screen's edge). In a wide frame that column is next to the sides, and a game's full-width window left a
++  // line of the backdrop colour there (the evolution scene's): it counts as inside, here and in a layer drawn wide
++  if ((sWideOut != nullptr || SIM_IsWidescreenActive()) && right >= SIM_NDS_SCREEN_WIDTH - 1 &&
++      screenX >= SIM_NDS_SCREEN_WIDTH - 1) {
++    screenX = SIM_NDS_SCREEN_WIDTH - 2;
+   }
+   return screenX >= 0 && screenX < SIM_NDS_SCREEN_WIDTH && screenX >= left && screenX < right;
+ }

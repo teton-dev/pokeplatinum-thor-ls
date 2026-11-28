@@ -1016,7 +1016,7 @@ pokeplatinum_c = files(
 if(build_target != 'arm')
 # Gen 5 battles (teton-dev fork): the Black 2 / White 2 ROM's import, with the Gen 5 code (-Dpokebw2)
 if get_option('pokebw2') != ''
-pokeplatinum_c += files('port/gen5_rom.cpp', 'port/gen5_battle.c', 'port/gen5_summary.c', 'port/gen5_data.c', 'port/gen5_galactic.c', 'port/gen5_dex_entry.c', 'port/gen5_sprite.c')
+pokeplatinum_c += files('port/gen5_rom.cpp', 'port/gen5_battle.c', 'port/gen5_summary.c', 'port/gen5_party.c', 'port/gen5_data.c', 'port/gen5_galactic.c', 'port/gen5_dex_entry.c', 'port/gen5_sprite.c')
 endif
 pokeplatinum_c += files(
     'port/charcode_convert.c',
@@ -1031,6 +1031,7 @@ pokeplatinum_c += files(
     'port/nuzlocke_mark.c',
     'port/nuzlocke_mode.c',
     'port/nuzlocke_platinum.c',
+    'port/training_rules_platinum.c',
     'port/soft_reset.c',
     'port/speed_up.c',
     'port/test_script.c',

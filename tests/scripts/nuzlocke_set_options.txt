@@ -1,0 +1,51 @@
+# Nuzlocke mode on the Options screen (docs/thor/dev/nuzlocke.md): the save's Battle Style is Shift, yet its row is gray
+# and shows SET, Left does nothing and closing asks about no change; after the mode is dropped the row shows the save's
+# SHIFT again. The check is the shots. From nuz-normal:
+#
+#   tools/windows/test.ps1 -Script tests/scripts/nuzlocke_set_options.txt -From nuz-normal
+
+mash A until free
+wait 200
+battle-style shift
+press X
+wait 30
+press DOWN
+wait 8
+press DOWN
+wait 8
+press DOWN
+wait 8
+press DOWN
+wait 8
+stillshot menu
+press A
+wait 120
+stillshot options
+press DOWN
+wait 8
+press DOWN
+wait 8
+press DOWN
+wait 40
+stillshot locked
+press LEFT
+wait 40
+stillshot after-left
+press B
+wait 90
+stillshot closed
+mash B until free timeout 3000
+nuzlocke off
+wait 40
+press X
+wait 30
+press A
+wait 120
+press DOWN
+wait 8
+press DOWN
+wait 8
+press DOWN
+wait 40
+stillshot unlocked
+exit 0

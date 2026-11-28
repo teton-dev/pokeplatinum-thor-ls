@@ -13,7 +13,28 @@ directory = port-common
 # port-common_enhanced_scene.patch: enhanced graphics' game-neutral game side (src/enhanced_scene.c: the time of day's
 # light, sun, air, fog, forest sunlight, lamps, water mask); each game keeps an adapter (Platinum src/port/enhanced_graphics.c,
 # HGSS lib/port/enhanced_graphics.c). Needs NitroSystem's headers
-diff_files = port-common_gear_option.patch, port-common_nuzlocke_mode.patch, port-common_enhanced_scene.patch
+# port-common_widescreen.patch: widescreen's game-neutral game side (src/widescreen_layers.c): the wide scene's layers
+# handed to libntr in one call, floating windows moved to the wide screen's edges, BW2's gauges a little further out;
+# each game's widescreen.c keeps its own tables of screens (docs/thor/dev/widescreen.md). Needs libntr_wide_shift.patch
+# port-common_text_case.patch: "Pokemon names in normal case" (src/text_case.c): the vanilla US games' all-caps species
+# names and POKe words shown as later games write them; the game hooks its message loaders and nickname get/set and
+# implements the PortGame_TextCase_* adapter
+# port-common_nuzlocke_toast.patch: Nuzlocke mode's catch status toast beside the area name pop-up
+# (src/nuzlocke_toast.c); each game copies it into the pop-up's window (Platinum src/overlay005/map_name_popup.c,
+# HGSS src/field/draw_map_name.c). Needs port-common_nuzlocke_mode.patch (docs/thor/dev/nuzlocke.md)
+# port-common_enhanced_fast_forward.patch: the game side of the enhanced graphics reads its settings through libntr's
+# SIM_EnhancedOn, so it leaves them out with libntr while fast-forward runs (the game's own shadows come back). Needs
+# libntr_fast_forward.patch
+# port-common_camera_tilt.patch: Camera tilt's game-neutral part (include/port/camera_tilt_angle.h, header only): its levels,
+# words and which camera angles are tilted; each game tilts its own field camera with it
+# port-common_training_rules.patch: Less Grinding, the level cap (Off, Standard, Hard) and the per-save No EVs and Fixed
+# IVs (include/port/training_rules.h, header only): the options' values and words and the decisions; each game applies
+# them in both battle engines (docs/thor/dev/training-rules.md)
+# port-common_concise_text.patch: shorter help for the shared options and the Gear (settings_text.h, camera_tilt_angle.h, gear_ui.cpp)
+# port-common_gameplay_options.patch: the words and clock arithmetic of Settings > Gameplay's instant text and bars,
+# field moves without HMs, Use another Repel?, the whole party's Exp. Share and the clock offset (include/port/
+# gameplay_options.h, header only)
+diff_files = port-common_gear_option.patch, port-common_nuzlocke_mode.patch, port-common_enhanced_scene.patch, port-common_widescreen.patch, port-common_text_case.patch, port-common_nuzlocke_toast.patch, port-common_enhanced_fast_forward.patch, port-common_camera_tilt.patch, port-common_training_rules.patch, port-common_concise_text.patch, port-common_gameplay_options.patch
 
 [provide]
 dependency_names = port_common

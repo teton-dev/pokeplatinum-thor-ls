@@ -23,6 +23,7 @@
 #include "field/field_system.h"
 #include "port/debug_field.h"
 #include "port/gear_data.h"
+#include "port/nuzlocke_mode.h"
 #include "port/save_slots.h"
 #include "savedata/save_table.h"
 
@@ -393,7 +394,8 @@ BOOL SaveEd_SetIV(SaveEdRef ref, enum SaveEdStat stat, int value)
 {
     MonAccess access;
     Pokemon *mon = OpenEditable(ref, &access);
-    if (mon == NULL || stat < 0 || stat >= SAVE_ED_STATS) {
+    // No EVs and Fixed IVs (port/training_rules.h) set the save's IVs and EVs
+    if (mon == NULL || stat < 0 || stat >= SAVE_ED_STATS || TrainingRules_LocksIVsEVs()) {
         return FALSE;
     }
     u8 iv = value < 0 ? 0 : (value > SAVE_ED_MAX_IV ? SAVE_ED_MAX_IV : value);
@@ -406,7 +408,7 @@ BOOL SaveEd_SetEV(SaveEdRef ref, enum SaveEdStat stat, int value)
 {
     MonAccess access;
     Pokemon *mon = OpenEditable(ref, &access);
-    if (mon == NULL || stat < 0 || stat >= SAVE_ED_STATS) {
+    if (mon == NULL || stat < 0 || stat >= SAVE_ED_STATS || TrainingRules_LocksIVsEVs()) {
         return FALSE;
     }
     int others = 0;
@@ -606,7 +608,8 @@ int SaveEd_GiveMon(const SaveEdNewMon *newMon, BOOL toParty, int *box, int *slot
     FieldSystem *fieldSystem = DEBUG_GetFieldSystem();
     int metLocation = MapHeader_GetMapLabelTextID(fieldSystem->location->mapHeaderID);
     Pokemon_SetCatchData(mon, trainerInfo, ITEM_POKE_BALL, metLocation, TERRAIN_MAX, HEAP_ID_SYSTEM);
-    if (newMon->maxIVs) {
+    // (with No EVs or Fixed IVs on, the IVs Pokemon_InitWith gave it under those rules stay)
+    if (newMon->maxIVs && !TrainingRules_LocksIVsEVs()) {
         u8 iv = SAVE_ED_MAX_IV;
         for (int s = 0; s < SAVE_ED_STATS; s++) {
             Pokemon_SetValue(mon, sIvParams[s], &iv);

@@ -55,6 +55,7 @@
 #include "port/nuzlocke_mode.h"
 #include "port/port_game.h"
 #include "port/shiny_hunt.h"
+#include "port/training_rules_game.h"
 #endif
 
 typedef struct Encounter {
@@ -101,6 +102,11 @@ static BOOL FieldTask_WildEncounter(FieldTask *task);
 // Nuzlocke mode's catch rule: a wild battle (not the catching tutorial, the Pal Park or a link) in this area
 static void PortNuzlockeModeBattleStart(FieldBattleDTO *dto)
 {
+    // The training rules (No EVs, Fixed IVs) on the player's party, but in link and Frontier battles (their own
+    // parties and rules)
+    if ((dto->battleType & (BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER)) == 0) {
+        TrainingRules_ApplyToPlayerParty(dto->parties[BATTLER_PLAYER_1]);
+    }
     const u32 notWild = BATTLE_TYPE_TRAINER | BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_PAL_PARK
         | BATTLE_TYPE_CATCH_TUTORIAL;
     Party *wild = dto->parties[BATTLER_ENEMY_1];

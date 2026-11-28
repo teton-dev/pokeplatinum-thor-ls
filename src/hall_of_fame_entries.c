@@ -1,4 +1,7 @@
 #include "hall_of_fame_entries.h"
+#ifdef SDK_PORT
+#include "port/text_case.h"
+#endif
 
 #include <nitro.h>
 #include <string.h>
@@ -61,6 +64,10 @@ void HallOfFame_AddEntry(HallOfFame *hallOfFame, const Party *party, const RTCDa
             if (string) {
                 Pokemon_GetValue(mon, MON_DATA_NICKNAME_STRING, string);
                 String_ToChars(string, hallOfFameEntry->pokemon[pokemonIndex].nickname, MON_NAME_LEN + 1);
+#ifdef SDK_PORT
+                // Pokémon names in normal case: saved as the vanilla game saves it
+                TextCase_StoreNickname(hallOfFameEntry->pokemon[pokemonIndex].species, hallOfFameEntry->pokemon[pokemonIndex].nickname, MON_NAME_LEN + 1);
+#endif
 
                 Pokemon_GetValue(mon, MON_DATA_OT_NAME_STRING, string);
                 String_ToChars(string, hallOfFameEntry->pokemon[pokemonIndex].OTName, TRAINER_NAME_LEN + 1);

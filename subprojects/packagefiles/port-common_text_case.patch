@@ -1,0 +1,761 @@
+--- a/include/port/port_game.h
++++ b/include/port/port_game.h
+@@ -83,6 +83,24 @@ BOOL PortGame_Config_GetGear(PortGearConfig *out);
+ // Stores enabled, discovery and battleControls and writes the settings file
+ void PortGame_Config_SetGear(const PortGearConfig *config);
+ 
++// ---------------------------------------------------------------------------
++// Text (port/text_case.h)
++// ---------------------------------------------------------------------------
++
++// The "Pokémon names in normal case" setting
++BOOL PortGame_TextCase_Enabled(void);
++
++// TRUE when the running cart is the unmodified US game (no ROM hack, English text)
++BOOL PortGame_TextCase_CartIsVanilla(void);
++
++// The cart's species name bank: its entry count, then each entry as stored on the cart (raw: never changed by
++// port/text_case.h), up to its end-of-string, handed to add (len: chars before the end-of-string; name holds at least
++// len + 1). FALSE when it can't be read.
++int PortGame_TextCase_SpeciesCount(void);
++BOOL PortGame_TextCase_ReadSpeciesNames(void (*add)(void *context, int species, const u16 *name, int len), void *context);
++// The bank's entry that names eggs ("EGG": an egg's saved name), -1 if none
++int PortGame_TextCase_EggSpecies(void);
++
+ // ---------------------------------------------------------------------------
+ // Save data
+ // ---------------------------------------------------------------------------
+--- a/meson.build
++++ b/meson.build
+@@ -55,6 +55,7 @@
+     'src/save_sync.c',
+     'src/save_version.c',
+     'src/shiny_hunt.c',
++    'src/text_case.c',
+ )
+ # Widescreen's game-neutral game side (layer recipes, floating windows, BW2's gauges)
+ port_common_sources += files('src/widescreen_layers.c')
+--- /dev/null
++++ b/include/port/settings_text.h
+@@ -0,0 +1,65 @@
++#ifndef PORT_COMMON_SETTINGS_TEXT_H
++#define PORT_COMMON_SETTINGS_TEXT_H
++
++// The settings pages' structure and the words of the options both games have, so the two games' pages
++// (pokeplatinum src/port/gui_settings.cpp, pokeheartgold lib/port/settings_pages.cpp) stay the same where their
++// options are. Each game draws its pages itself (their settings structs differ); options only one game has keep their
++// words in that game's file.
++//
++// Wording: labels say what the player gets, in sentence case, no full stop; help is in full sentences; "Pokemon",
++// "Pokedex", "Pokegear" without the accent (as in every label); an experimental feature's help ends in "Experimental."
++
++// --- Pages, most often changed first: libntr's own are Display 40, Sound 50, Controls 60, Link play 68 and
++// Advanced 90 (the game appends sections to Display and Advanced by adding a page of the same name) ---------------
++#define PORT_SETTINGS_PAGE_GAMES "Games"
++#define PORT_SETTINGS_ORDER_GAMES 10
++#define PORT_SETTINGS_PAGE_SAVES "Saves"
++#define PORT_SETTINGS_ORDER_SAVES 20
++#define PORT_SETTINGS_SUMMARY_SAVES "Save slots, autosave, import and export, sync"
++#define PORT_SETTINGS_PAGE_GAMEPLAY "Gameplay"
++#define PORT_SETTINGS_ORDER_GAMEPLAY 30
++#define PORT_SETTINGS_PAGE_BATTLES "Battles"
++#define PORT_SETTINGS_ORDER_BATTLES 32
++#define PORT_SETTINGS_SUMMARY_BATTLES "Gen 5 battles and the Black 2 or White 2 ROM"
++#define PORT_SETTINGS_PAGE_CHALLENGES "Challenges"
++#define PORT_SETTINGS_ORDER_CHALLENGES 34
++#define PORT_SETTINGS_PAGE_GEAR "Gear"
++#define PORT_SETTINGS_ORDER_GEAR 36
++#define PORT_SETTINGS_PAGE_DISPLAY "Display"
++#define PORT_SETTINGS_ORDER_DISPLAY 40
++#define PORT_SETTINGS_PAGE_GBA_SLOT "GBA slot"
++#define PORT_SETTINGS_ORDER_GBA_SLOT 70
++#define PORT_SETTINGS_PAGE_CHEATS "Cheats"
++#define PORT_SETTINGS_ORDER_CHEATS 80
++#define PORT_SETTINGS_PAGE_SAVE_EDITOR "Save editor"
++#define PORT_SETTINGS_ORDER_SAVE_EDITOR 82
++#define PORT_SETTINGS_PAGE_ADVANCED "Advanced"
++#define PORT_SETTINGS_ORDER_ADVANCED 90
++
++// --- Gameplay ----------------------------------------------------------------------------------------------------
++#define PORT_SETTINGS_SECTION_TEXT "Text and speed"
++#define PORT_SETTINGS_SECTION_HELPERS "Helpers"
++
++// Pokemon names in normal case (port/text_case.h)
++#define PORT_SETTINGS_NAME_CASE "Pokemon names in normal case"
++#define PORT_SETTINGS_NAME_CASE_HELP                                                                                  \
++    "Pikachu, Mr. Mime and Pokemon instead of PIKACHU, MR. MIME and POKEMON in dialogue, the party, summaries, "      \
++    "battles and the Pokedex. Menu buttons written in capitals (BAG, POKEMON, SAVE) stay as they are. Nicknames stay " \
++    "as you typed them, and saves don't change. Only for the unmodified US game: ROM hacks keep their own text."
++#define PORT_SETTINGS_NAME_CASE_HACK_HELP "This game is a ROM hack: it keeps its own text."
++
++// --- Display: frame rate (after libntr's own sections) -----------------------------------------------------------
++#define PORT_SETTINGS_SECTION_FRAME_RATE "Frame rate"
++#define PORT_SETTINGS_60FPS "60 FPS"
++#define PORT_SETTINGS_60FPS_HELP \
++    "Smooth walking and scrolling: the overworld runs at 60 frames a second. Music keeps its speed."
++#define PORT_SETTINGS_60FPS_SPEED "Keep the real speed"
++#define PORT_SETTINGS_60FPS_SPEED_HELP "Walking, biking, animations and map props move at the DS speed at 60 FPS."
++#define PORT_SETTINGS_60FPS_EVERYWHERE "60 FPS in battles and menus too"
++#define PORT_SETTINGS_60FPS_EVERYWHERE_HELP "Everything off the overworld then runs twice as fast."
++#define PORT_SETTINGS_DRAW_EVERY_FRAME "Draw every DS frame"
++#define PORT_SETTINGS_DRAW_EVERY_FRAME_HELP                                                                         \
++    "Battles and menus make a new picture every other DS frame; normally only those are drawn, which halves the " \
++    "work there. Turn this on if something flickers."
++
++#endif // PORT_COMMON_SETTINGS_TEXT_H
+--- /dev/null
++++ b/include/port/text_case.h
+@@ -0,0 +1,53 @@
++#ifndef PORT_COMMON_TEXT_CASE_H
++#define PORT_COMMON_TEXT_CASE_H
++
++// "Pokémon names in normal case": shows the vanilla games' all-caps Pokémon names as later games write them
++// ("PIKACHU" -> "Pikachu", "MR. MIME" -> "Mr. Mime", "POKéMON" -> "Pokémon") in the game's own text.
++//
++// What changes: the cart's species names (read from its species name bank, so nothing of the game's text is in this
++// repo) and the fixed "POKé" words (POKéMON, POKéDEX, POKéGEAR...), wherever they appear in text the game reads from
++// its message banks, as whole words. Untouched: everything else in caps (OK, PC, HP, CANCEL...), menu labels written all
++// in caps ("POKé BALLS", "DEPOSIT POKéMON"), control codes, and names the player typed (they never come from a bank).
++//
++// Active only when the setting is on and the cart is the unmodified US game (PortGame_TextCase_CartIsVanilla): hacks
++// ship their own text and are left alone. Saved data never changes: the game's raw species-name reads (the u16-array
++// ones its nickname code uses) stay as on the cart; TextCase_DisplayNickname/TextCase_StoreNickname translate between
++// what is saved and what is shown for a Pokémon without a nickname.
++//
++// Text is the Gen 4 character encoding (both games share it). Single-threaded, like the game's text code.
++
++#include <nitro/types.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// TRUE while names are being changed (setting on, vanilla cart, species names readable)
++BOOL TextCase_Active(void);
++
++// TRUE when this cart's names can be changed (the vanilla game, whatever the setting): for the settings, which grey
++// the option out otherwise. Never reads the game's data: the cart check until the game has read its first message
++BOOL TextCase_Available(void);
++
++// Changes a decoded message in place (len chars, may stop early at its end-of-string). For the game's message
++// loaders, right after a message is decoded into a buffer that becomes displayed text.
++void TextCase_Apply(u16 *text, u32 len);
++
++// A Pokémon without a nickname: its saved name (the cart's species name, in caps) as it is shown. In place;
++// nothing changes when inactive or when the name isn't the species' own.
++void TextCase_DisplayNickname(u16 species, u16 *name, u32 len);
++
++// Before a nickname is saved: when it is exactly the shown form of the species' name (the default a naming screen
++// offers, or a name read back through TextCase_DisplayNickname), it becomes the cart's own spelling again, so saves
++// hold what the vanilla game writes and the game's "has a nickname" test (a comparison with the species name)
++// answers as it does there. Returns TRUE when it changed the name.
++BOOL TextCase_StoreNickname(u16 species, u16 *name, u32 len);
++
++// Drops the species names read from the cart (another cart, or the setting changed): read again when next needed
++void TextCase_Reset(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif // PORT_COMMON_TEXT_CASE_H
+--- /dev/null
++++ b/src/text_case.c
+@@ -0,0 +1,380 @@
++// Pokémon names in normal case: see include/port/text_case.h
++
++#include "port/text_case.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "port/port_game.h"
++
++// The Gen 4 character codes this needs (both games: tools/msgenc/charmap.txt, charmap.txt)
++enum {
++    CH_DIGIT_0 = 0x0121,
++    CH_DIGIT_9 = 0x012A,
++    CH_UPPER_A = 0x012B,
++    CH_UPPER_Z = 0x0144,
++    CH_LOWER_A = 0x0145,
++    CH_LOWER_Z = 0x015E,
++    CH_UPPER_E_ACUTE = 0x0168,
++    CH_LOWER_E_ACUTE = 0x0188,
++    CH_PERIOD = 0x01AE,
++    CH_HYPHEN = 0x01BE,
++    CH_SPACE = 0x01DE,
++    CH_NEWLINE = 0xE000,
++    CH_COMPRESSED = 0xF100, // a whole message packed 9 bits a char (not text this can read)
++    CH_COMMAND = 0xFFFE,    // command, its ID, its argument count, the arguments
++    CH_EOS = 0xFFFF,
++};
++
++// Longest name handled (Gen 4's are 10 chars at most: the nickname length)
++#define WORD_MAX 12
++
++typedef struct Word {
++    u16 raw[WORD_MAX];   // as on the cart ("MR. MIME")
++    u16 shown[WORD_MAX]; // as shown ("Mr. Mime")
++    u8 len;
++    int species;         // -1: a fixed word
++} Word;
++
++// The "POKé" words: trademark terms, the same in both games' English text (é is written ~ here)
++static const char *const sFixedWords[][2] = {
++    { "POK~MON", "Pok~mon" },
++    { "POK~DEX", "Pok~dex" },
++    { "POK~RUS", "Pok~rus" },
++    { "POK~GEAR", "Pok~gear" },
++    { "POK~ATHLON", "Pok~athlon" },
++    { "POK~WALKER", "Pok~walker" },
++    { "POK~PARK", "Pok~Park" },
++    { "POK~", "Pok~" },
++};
++
++enum { STATE_UNREAD, STATE_READY, STATE_UNAVAILABLE };
++
++static int sState = STATE_UNREAD;
++static BOOL sReading;    // reading the cart's names (no text is changed meanwhile)
++static Word *sWords;     // sorted by first char
++static int sWordCount;
++static int sBucket[27];  // sWords index of the first word starting with A..Z (sBucket[26]: the end)
++static int *sBySpecies;  // species -> sWords index, -1: none
++static int sSpeciesCount;
++static int sEggSpecies;  // the bank's entry for an egg's name ("EGG"), -1: none
++
++static BOOL IsUpper(u16 c)
++{
++    return (c >= CH_UPPER_A && c <= CH_UPPER_Z) || c == CH_UPPER_E_ACUTE;
++}
++
++static BOOL IsLower(u16 c)
++{
++    return (c >= CH_LOWER_A && c <= CH_LOWER_Z) || c == CH_LOWER_E_ACUTE;
++}
++
++static BOOL IsWordChar(u16 c)
++{
++    return IsUpper(c) || IsLower(c) || (c >= CH_DIGIT_0 && c <= CH_DIGIT_9);
++}
++
++static u16 ToLower(u16 c)
++{
++    if (c >= CH_UPPER_A && c <= CH_UPPER_Z) {
++        return c - CH_UPPER_A + CH_LOWER_A;
++    }
++    return c == CH_UPPER_E_ACUTE ? CH_LOWER_E_ACUTE : c;
++}
++
++static u16 EncodeAscii(char c)
++{
++    if (c >= 'A' && c <= 'Z') {
++        return CH_UPPER_A + (c - 'A');
++    }
++    if (c >= 'a' && c <= 'z') {
++        return CH_LOWER_A + (c - 'a');
++    }
++    return c == '~' ? CH_LOWER_E_ACUTE : CH_SPACE;
++}
++
++// A species name as later games write it: a capital at the start of each part ("Mr. Mime", "Mime Jr.", "Ho-Oh",
++// "Porygon-Z"), small letters elsewhere ("Farfetch'd": no capital after an apostrophe)
++static void ShownName(const u16 *raw, int len, u16 *shown)
++{
++    for (int i = 0; i < len; i++) {
++        const BOOL partStart = i == 0 || raw[i - 1] == CH_SPACE || raw[i - 1] == CH_HYPHEN;
++        shown[i] = partStart ? raw[i] : ToLower(raw[i]);
++    }
++}
++
++static int CompareWords(const void *a, const void *b)
++{
++    const Word *wa = a;
++    const Word *wb = b;
++    return (int)wa->raw[0] - (int)wb->raw[0];
++}
++
++static void FreeWords(void)
++{
++    free(sWords);
++    free(sBySpecies);
++    sWords = NULL;
++    sBySpecies = NULL;
++    sWordCount = 0;
++    sSpeciesCount = 0;
++}
++
++static BOOL AddWord(const u16 *raw, int len, const u16 *shown, int species)
++{
++    if (len <= 0 || len > WORD_MAX || !(raw[0] >= CH_UPPER_A && raw[0] <= CH_UPPER_Z) || memcmp(raw, shown, len * sizeof(u16)) == 0) {
++        return FALSE;
++    }
++    Word *word = &sWords[sWordCount++];
++    memset(word, 0, sizeof(*word));
++    memcpy(word->raw, raw, len * sizeof(u16));
++    memcpy(word->shown, shown, len * sizeof(u16));
++    word->len = (u8)len;
++    word->species = species;
++    return TRUE;
++}
++
++static void AddSpeciesName(void *context, int species, const u16 *raw, int len)
++{
++    if (species < 0 || species >= sSpeciesCount || len <= 0 || len > WORD_MAX) {
++        return;
++    }
++    int run = 0, longestRun = 0;
++    for (int i = 0; i < len; i++) {
++        run = IsUpper(raw[i]) ? run + 1 : 0;
++        longestRun = run > longestRun ? run : longestRun;
++    }
++    *(int *)context += longestRun >= 2;
++    u16 shown[WORD_MAX];
++    ShownName(raw, len, shown);
++    AddWord(raw, len, shown, species);
++}
++
++// Reads the cart's species names. Its text counts as vanilla only when most names are in caps, as on the official
++// carts (a cart whose names are already in normal case has nothing to change). *why: the reason when unavailable
++static int ReadWords(const char **why)
++{
++    *why = "the species names can't be read";
++    if (!PortGame_TextCase_CartIsVanilla()) {
++        *why = "not the unmodified US game";
++        return STATE_UNAVAILABLE;
++    }
++    const int count = PortGame_TextCase_SpeciesCount();
++    const int fixedCount = (int)(sizeof(sFixedWords) / sizeof(sFixedWords[0]));
++    if (count <= 0 || count > 4096) {
++        return STATE_UNAVAILABLE;
++    }
++    sWords = calloc((size_t)(count + fixedCount), sizeof(Word));
++    sBySpecies = malloc((size_t)count * sizeof(int));
++    if (sWords == NULL || sBySpecies == NULL) {
++        FreeWords();
++        return STATE_UNAVAILABLE;
++    }
++    sSpeciesCount = count;
++    sEggSpecies = PortGame_TextCase_EggSpecies();
++
++    int inCaps = 0;
++    for (int species = 0; species < count; species++) {
++        sBySpecies[species] = -1;
++    }
++    if (!PortGame_TextCase_ReadSpeciesNames(AddSpeciesName, &inCaps)) {
++        FreeWords();
++        return STATE_UNAVAILABLE;
++    }
++    if (inCaps < count / 2) {
++        FreeWords();
++        *why = "the cart's species names aren't in capitals";
++        return STATE_UNAVAILABLE;
++    }
++
++    for (int i = 0; i < fixedCount; i++) {
++        u16 raw[WORD_MAX], shown[WORD_MAX];
++        const int len = (int)strlen(sFixedWords[i][0]);
++        for (int k = 0; k < len; k++) {
++            raw[k] = EncodeAscii(sFixedWords[i][0][k]);
++            shown[k] = EncodeAscii(sFixedWords[i][1][k]);
++        }
++        AddWord(raw, len, shown, -1);
++    }
++
++    // Sorted by first letter, then the species map points into the sorted words
++    qsort(sWords, (size_t)sWordCount, sizeof(Word), CompareWords);
++    for (int letter = 0, w = 0; letter <= 26; letter++) {
++        while (w < sWordCount && sWords[w].raw[0] < CH_UPPER_A + letter) {
++            w++;
++        }
++        sBucket[letter] = w;
++    }
++    for (int w = 0; w < sWordCount; w++) {
++        if (sWords[w].species >= 0) {
++            sBySpecies[sWords[w].species] = w;
++        }
++    }
++    return STATE_READY;
++}
++
++static BOOL Ready(void)
++{
++    if (sState == STATE_UNREAD && !sReading) {
++        sReading = TRUE;
++        const char *why = "";
++        sState = ReadWords(&why);
++        sReading = FALSE;
++        printf("Pokemon names in normal case: %s%s\n", sState == STATE_READY ? "active (unmodified US game)" : "unavailable: ",
++            sState == STATE_READY ? "" : why);
++    }
++    return sState == STATE_READY;
++}
++
++BOOL TextCase_Active(void)
++{
++    return !sReading && PortGame_TextCase_Enabled() && Ready();
++}
++
++BOOL TextCase_Available(void)
++{
++    // The settings don't read the game's data themselves (they can draw before the game has its heaps): until the game
++    // has read a message, the cart check alone
++    if (sState == STATE_UNREAD) {
++        return PortGame_TextCase_CartIsVanilla();
++    }
++    return sState == STATE_READY;
++}
++
++void TextCase_Reset(void)
++{
++    FreeWords();
++    sState = STATE_UNREAD;
++}
++
++// The longest name that starts at text[at] and ends at a word boundary; a space in a name also matches a line break
++// ("MR.\nMIME")
++static const Word *Match(const u16 *text, u32 at, u32 len)
++{
++    const u16 first = text[at];
++    if (!(first >= CH_UPPER_A && first <= CH_UPPER_Z)) {
++        return NULL;
++    }
++    const int letter = first - CH_UPPER_A;
++    const Word *best = NULL;
++    for (int w = sBucket[letter]; w < sBucket[letter + 1]; w++) {
++        const Word *word = &sWords[w];
++        if (at + word->len > len || (best != NULL && word->len <= best->len)) {
++            continue;
++        }
++        BOOL same = TRUE;
++        for (int k = 0; k < word->len && same; k++) {
++            const u16 c = text[at + k];
++            same = c == word->raw[k] || (word->raw[k] == CH_SPACE && c == CH_NEWLINE);
++        }
++        if (same && (at + word->len == len || !IsWordChar(text[at + word->len]))) {
++            best = word;
++        }
++    }
++    return best;
++}
++
++// One pass over a message: with apply, writes the shown names; returns TRUE when the message is a menu label written
++// all in caps, which stays as it is: no small letters, and some other word in caps ("POKé BALLS", "DEPOSIT\nPOKéMON")
++// or no species name ("POKéMON" and "POKéDEX" alone are start menu entries beside "BAG" and "SAVE"; a species name
++// alone is a name)
++static BOOL Scan(u16 *text, u32 len, BOOL apply)
++{
++    BOOL hasLower = FALSE, otherCaps = FALSE, species = FALSE;
++    BOOL inWord = FALSE;
++    u32 i = 0;
++    while (i < len && text[i] != CH_EOS) {
++        const u16 c = text[i];
++        if (c == CH_COMMAND) {
++            // Skip the command whole: its arguments are numbers, not chars
++            const u32 argCount = i + 2 < len ? text[i + 2] : 0;
++            i += 3 + argCount;
++            inWord = FALSE;
++            continue;
++        }
++        if (!IsWordChar(c)) {
++            inWord = FALSE;
++            i++;
++            continue;
++        }
++        if (!inWord) {
++            const Word *word = Match(text, i, len);
++            if (word != NULL) {
++                species |= word->species >= 0;
++                if (apply) {
++                    for (int k = 0; k < word->len; k++) {
++                        // A line break the name spans stays where it is
++                        if (text[i + k] != CH_NEWLINE) {
++                            text[i + k] = word->shown[k];
++                        }
++                    }
++                }
++                i += word->len;
++                inWord = IsWordChar(text[i - 1]);
++                continue;
++            }
++        }
++        // Another word: note what case it is in
++        int caps = 0;
++        while (i < len && IsWordChar(text[i])) {
++            caps += IsUpper(text[i]);
++            hasLower |= IsLower(text[i]);
++            i++;
++        }
++        otherCaps |= caps >= 2;
++        inWord = FALSE;
++    }
++    return !hasLower && (otherCaps || !species);
++}
++
++void TextCase_Apply(u16 *text, u32 len)
++{
++    if (text == NULL || len == 0 || text[0] == CH_COMPRESSED || !TextCase_Active()) {
++        return;
++    }
++    if (!Scan(text, len, FALSE)) {
++        Scan(text, len, TRUE);
++    }
++}
++
++// The word of the species' name, or of the egg's (an egg's name is the bank's egg entry, whatever its species), when
++// name (len chars, ending in its end-of-string) is exactly its raw (or shown) form
++static const Word *NameWord(int entry, const u16 *name, u32 len, BOOL shown)
++{
++    if (entry < 0 || entry >= sSpeciesCount || sBySpecies[entry] < 0) {
++        return NULL;
++    }
++    const Word *word = &sWords[sBySpecies[entry]];
++    if (len < (u32)word->len + 1 || name[word->len] != CH_EOS) {
++        return NULL;
++    }
++    return memcmp(name, shown ? word->shown : word->raw, word->len * sizeof(u16)) == 0 ? word : NULL;
++}
++
++static const Word *SpeciesWord(u16 species, const u16 *name, u32 len, BOOL shown)
++{
++    if (name == NULL || !TextCase_Active()) {
++        return NULL;
++    }
++    const Word *word = NameWord(species, name, len, shown);
++    return word != NULL ? word : NameWord(sEggSpecies, name, len, shown);
++}
++
++void TextCase_DisplayNickname(u16 species, u16 *name, u32 len)
++{
++    const Word *word = SpeciesWord(species, name, len, FALSE);
++    if (word != NULL) {
++        memcpy(name, word->shown, word->len * sizeof(u16));
++    }
++}
++
++BOOL TextCase_StoreNickname(u16 species, u16 *name, u32 len)
++{
++    const Word *word = SpeciesWord(species, name, len, TRUE);
++    if (word != NULL) {
++        memcpy(name, word->raw, word->len * sizeof(u16));
++        return TRUE;
++    }
++    return FALSE;
++}
+--- /dev/null
++++ b/tests/stub/nitro/types.h
+@@ -0,0 +1,14 @@
++// The NitroSDK types port-common's headers use, for host unit tests (tests/*_test.c) built without the SDK
++#ifndef PORT_COMMON_TEST_STUB_NITRO_TYPES_H
++#define PORT_COMMON_TEST_STUB_NITRO_TYPES_H
++
++#include <stdint.h>
++
++typedef uint8_t u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef int BOOL;
++#define TRUE 1
++#define FALSE 0
++
++#endif
+--- /dev/null
++++ b/tests/text_case_test.c
+@@ -0,0 +1,197 @@
++// Unit test of src/text_case.c with a stub game adapter (a few species names), on the host:
++//   cc -std=c99 -Wall -Wextra -I tests/stub -I include tests/text_case_test.c src/text_case.c -o text_case_test
++//   ./text_case_test
++// Text is written in ASCII and encoded to the Gen 4 charcodes: ~ is é, ' is ’, / is a line break, {X} a command with
++// one argument (X's letter code, which must stay as it is).
++
++#include <stdio.h>
++#include <string.h>
++
++#include "port/port_game.h"
++#include "port/text_case.h"
++
++static int Encode(const char *ascii, u16 *out)
++{
++    int n = 0;
++    for (; *ascii != '\0'; ascii++) {
++        const char c = *ascii;
++        u16 v = 0x01DE; // space
++        if (c >= 'A' && c <= 'Z') {
++            v = 0x012B + (c - 'A');
++        } else if (c >= 'a' && c <= 'z') {
++            v = 0x0145 + (c - 'a');
++        } else if (c >= '0' && c <= '9') {
++            v = 0x0121 + (c - '0');
++        } else if (c == '~') {
++            v = 0x0188;
++        } else if (c == '\'') {
++            v = 0x01B3;
++        } else if (c == '.') {
++            v = 0x01AE;
++        } else if (c == '-') {
++            v = 0x01BE;
++        } else if (c == '/') {
++            v = 0xE000;
++        } else if (c == '!') {
++            v = 0x01AB;
++        } else if (c == '{') {
++            out[n++] = 0xFFFE;
++            out[n++] = 0x0100;
++            out[n++] = 1;
++            out[n++] = 0x012B + (ascii[1] - 'A');
++            ascii += 2;
++            continue;
++        }
++        out[n++] = v;
++    }
++    out[n] = 0xFFFF;
++    return n;
++}
++
++static void Decode(const u16 *text, char *out)
++{
++    for (; *text != 0xFFFF; text++) {
++        const u16 v = *text;
++        char c = '#';
++        if (v >= 0x012B && v <= 0x0144) {
++            c = 'A' + (v - 0x012B);
++        } else if (v >= 0x0145 && v <= 0x015E) {
++            c = 'a' + (v - 0x0145);
++        } else if (v >= 0x0121 && v <= 0x012A) {
++            c = '0' + (v - 0x0121);
++        } else if (v == 0x0188) {
++            c = '~';
++        } else if (v == 0x01B3) {
++            c = '\'';
++        } else if (v == 0x01AE) {
++            c = '.';
++        } else if (v == 0x01BE) {
++            c = '-';
++        } else if (v == 0x01DE) {
++            c = ' ';
++        } else if (v == 0xE000) {
++            c = '/';
++        } else if (v == 0x01AB) {
++            c = '!';
++        } else if (v == 0xFFFE) {
++            // {X} back, with X decoded from its (unchanged) argument
++            *out++ = '{';
++            *out++ = 'A' + (text[3] - 0x012B);
++            c = '}';
++            text += 3;
++        }
++        *out++ = c;
++    }
++    *out = '\0';
++}
++
++// The stub adapter: species 9 is the egg entry, 10 a name already in normal case
++static const char *const kSpecies[] = { "-----", "PIKACHU", "MR. MIME", "MIME JR.", "HO-OH", "PORYGON-Z", "FARFETCH'D",
++    "NIDORAN", "SLOWPOKE", "EGG", "Bad EGG", "ABRA", "PORYGON2", "MEW", "MEWTWO" };
++static BOOL sEnabled = TRUE;
++static BOOL sVanilla = TRUE;
++
++BOOL PortGame_TextCase_Enabled(void)
++{
++    return sEnabled;
++}
++
++BOOL PortGame_TextCase_CartIsVanilla(void)
++{
++    return sVanilla;
++}
++
++int PortGame_TextCase_SpeciesCount(void)
++{
++    return (int)(sizeof(kSpecies) / sizeof(kSpecies[0]));
++}
++
++BOOL PortGame_TextCase_ReadSpeciesNames(void (*add)(void *context, int species, const u16 *name, int len), void *context)
++{
++    for (int i = 0; i < PortGame_TextCase_SpeciesCount(); i++) {
++        u16 name[64];
++        const int len = Encode(kSpecies[i], name);
++        add(context, i, name, len);
++    }
++    return TRUE;
++}
++
++int PortGame_TextCase_EggSpecies(void)
++{
++    return 9;
++}
++
++static int sFailures;
++
++static void Check(const char *what, const char *got, const char *want)
++{
++    if (strcmp(got, want) != 0) {
++        printf("FAIL %s: \"%s\", wanted \"%s\"\n", what, got, want);
++        sFailures++;
++    }
++}
++
++static void Text(const char *in, const char *want)
++{
++    u16 text[256];
++    char out[256];
++    const int n = Encode(in, text);
++    TextCase_Apply(text, (u32)n + 1);
++    Decode(text, out);
++    Check(in, out, want);
++}
++
++static void Name(const char *what, int species, const char *in, BOOL store, const char *want)
++{
++    u16 name[11];
++    char out[64];
++    Encode(in, name);
++    if (store) {
++        TextCase_StoreNickname((u16)species, name, 11);
++    } else {
++        TextCase_DisplayNickname((u16)species, name, 11);
++    }
++    Decode(name, out);
++    Check(what, out, want);
++}
++
++int main(void)
++{
++    Text("Wild PIKACHU appeared!", "Wild Pikachu appeared!");
++    Text("MR. MIME and MIME JR. met HO-OH.", "Mr. Mime and Mime Jr. met Ho-Oh.");
++    Text("MR./MIME is here", "Mr./Mime is here");
++    Text("FARFETCH'D's PORYGON-Z and PORYGON2", "Farfetch'd's Porygon-Z and Porygon2");
++    Text("Got a SLOWPOKETAIL from SLOWPOKE.", "Got a SLOWPOKETAIL from Slowpoke.");
++    Text("POK~MON and POK~DEX and POK~ Mart", "Pok~mon and Pok~dex and Pok~ Mart");
++    Text("POK~ BALLS", "POK~ BALLS");
++    Text("DEPOSIT/POK~MON", "DEPOSIT/POK~MON");
++    Text("POK~MON", "POK~MON");
++    Text("POK~DEX", "POK~DEX");
++    Text("Choose a POK~MON.", "Choose a Pok~mon.");
++    Text("PIKACHU", "Pikachu");
++    Text("025 PIKACHU", "025 Pikachu");
++    Text("OK PC HP CANCEL abc", "OK PC HP CANCEL abc");
++    Text("MEW and MEWTWO or MEWS", "Mew and Mewtwo or MEWS");
++    Text("{P} and PIKACHU", "{P} and Pikachu");
++    Text("an EGG hatched", "an Egg hatched");
++    Text("ABRAKADABRA", "ABRAKADABRA");
++
++    Name("shown", 1, "PIKACHU", FALSE, "Pikachu");
++    Name("saved", 1, "Pikachu", TRUE, "PIKACHU");
++    Name("another species' name shown", 1, "ABRA", FALSE, "ABRA");
++    Name("another species' name saved", 11, "Pikachu", TRUE, "Pikachu");
++    Name("a nickname saved", 1, "Sparky", TRUE, "Sparky");
++    Name("an egg shown", 1, "EGG", FALSE, "Egg");
++    Name("an egg saved", 1, "Egg", TRUE, "EGG");
++
++    sEnabled = FALSE;
++    Text("Wild PIKACHU appeared! off", "Wild PIKACHU appeared! off");
++    Name("off: shown", 1, "PIKACHU", FALSE, "PIKACHU");
++    sEnabled = TRUE;
++    TextCase_Reset();
++    sVanilla = FALSE;
++    Text("Wild PIKACHU appeared! hack", "Wild PIKACHU appeared! hack");
++
++    printf("%d failures\n", sFailures);
++    return sFailures != 0;
++}

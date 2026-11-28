@@ -8,6 +8,9 @@
 #include <string.h>
 
 #include "app/p_status.h"
+#include "app/pokelist.h"
+#include "pml/item.h"
+#include "pml/mail.h"
 #include "battle/battle_proc.h"
 #include "battle/btl_result.h"
 #include "battle/btl_setup.h"
@@ -83,10 +86,13 @@ static const Gen5Battle *sBattleIn; // the battle as handed over, while it runs 
 static BagSave *sBag;
 static BOOL sItemInBag[GEN5_ITEMS_MAX];
 static BOOL sRunning;
+static BOOL sPartyRunning;
 
 // Nuzlocke mode (Gen5Battle's levelCap, critGuard and catch refusals), for the port's patches (gen5/port.h)
 static struct {
     int levelCap;
+    u32 expMultiplier; // the training rules (1: as the game gives)
+    BOOL noEVs;
     BOOL critGuard;
     int refusedCount;
     u32 refused[2]; // the personalities of the wild Pokemon a ball can't catch
@@ -397,6 +403,8 @@ int Gen5_BattleBegin(const Gen5Battle *battle, const char *gen5Dir)
     }
     memset(&sNuzlocke, 0, sizeof(sNuzlocke));
     sNuzlocke.levelCap = battle->levelCap;
+    sNuzlocke.expMultiplier = battle->expMultiplier > 1 ? (u32)battle->expMultiplier : 1;
+    sNuzlocke.noEVs = battle->noEVs != 0;
     sNuzlocke.critGuard = battle->critGuard != 0;
     if (!battle->isTrainer && battle->wildCatchRefused) {
         sNuzlocke.refused[sNuzlocke.refusedCount++] = battle->wild.personality;
@@ -637,6 +645,8 @@ void Gen5_SetWidescreen(float ratio)
     Gen5_G3DReproject();
 }
 
+static BOOL PartyNext(void);
+
 int Gen5_BattleFrame(void)
 {
     if (!sRunning) {
@@ -645,7 +655,10 @@ int Gen5_BattleFrame(void)
     // BW2's main loop: GFLAppUpdate and GameUpdate, then the 3D's swap. Its sound calls use its own sound archive
     Gen5_SoundEnter();
     GCTX_HIDUpdate();
-    const u32 state = GCTX_ProcMgrUpdate();
+    u32 state = GCTX_ProcMgrUpdate();
+    if (state == PROCMGR_DONE && sPartyRunning && PartyNext()) {
+        state = PROCMGR_RUNNING;
+    }
     BrightnessController_Update();
     GFL_WipeMain();
     Gen5_SoundUpdate();
@@ -867,6 +880,247 @@ enum Gen5SummaryResult Gen5_SummaryEnd(Gen5Summary *summary)
     }
 }
 
+int Gen5_MoveIsHM(unsigned move)
+{
+    return move <= 0xFFFF && PML_MoveIsHM((u16)move);
+}
+
+// The party list: BW2's field runs its proc, then the summary screen when the list asks for one, then the list again
+// (system/field_event.c's EventPokeList_Callback), which Gen5_BattleFrame does here when the proc manager is done
+static PokeListParam sListParam;
+static PStatusParam sListSummary;
+static PokeParty *sListParty;
+static BagSave *sListBag;
+static BOOL sListInSummary;
+static u32 sListIdentity[GEN5_PARTY_MAX][2]; // Each Pokémon's PID and OT ID, to find it again in the new order
+static int sListCount;
+static Gen5HMCheck sHMCheck;
+static unsigned short sHMFree[GEN5_PARTY_MAX][4];
+
+u32 PokeList_GetHMResultOfMove(u32 move); // plist_sys.c's patch
+
+// The index in the party as given of a Pokémon of the list's party, among those not yet `used`: by PID and OT ID,
+// so that two copies of one Pokémon still make a permutation. -1: none
+static int ListOriginal(PartyPkm *pkm, const BOOL *used)
+{
+    const u32 pid = PokeParty_GetParam(pkm, PKM_PARAM_PID, NULL);
+    const u32 otId = PokeParty_GetParam(pkm, PKM_PARAM_ID, NULL);
+    for (int j = 0; j < sListCount; j++) {
+        if ((used == NULL || !used[j]) && sListIdentity[j][0] == pid && sListIdentity[j][1] == otId) {
+            return j;
+        }
+    }
+    return -1;
+}
+
+// The k-th field move in the field menu of a Pokémon of the list: its own (in move order), then those lent to it
+u32 Gen5_FieldMenuMove(PartyPkm *pkm, u32 k)
+{
+    const int original = ListOriginal(pkm, NULL);
+    u32 n = 0;
+    for (int slot = 0; slot < 4; slot++) {
+        const u32 move = PokeParty_GetParam(pkm, PKM_PARAM_MOVE1 + slot, NULL);
+        if (PokeList_GetHMResultOfMove(move) != 0 && n++ == k) {
+            return move;
+        }
+    }
+    for (int i = 0; original >= 0 && i < 4; i++) {
+        if (sHMFree[original][i] != 0 && n++ == k) {
+            return sHMFree[original][i];
+        }
+    }
+    return 0;
+}
+
+int Gen5_HMCheck(unsigned kind)
+{
+    return sHMCheck != NULL ? sHMCheck((int)kind) : 1;
+}
+
+static BOOL PartyNext(void)
+{
+    if (!sListInSummary) {
+        if (sListParam.result != POKELIST_RESULT_SUMMARY) {
+            return FALSE;
+        }
+        // A summary was asked for: the screen on the party, from the Pokémon asked for
+        memset(&sListSummary, 0, sizeof(sListSummary));
+        sListSummary.party = sListParty;
+        sListSummary.dataType = PSTATUS_DATA_PARTY;
+        sListSummary.partyCount = PokeParty_GetPkmCount(sListParty);
+        sListSummary.partyIndex = sListParam.index;
+        sListSummary.trainerData = sListParam.trainerData;
+        sListSummary.gameData = Gen5_GetGameData();
+        sListSummary.isNationalDex = TRUE;
+        sListSummary.page = PSTATUS_PAGE_INFO;
+        GCTX_ProcMgrQueueProc(OVERLAY_NONE, &PSTATUS_PROC_FUNCTIONS, &sListSummary);
+        sListInSummary = TRUE;
+        return TRUE;
+    }
+    // Back from the summary: the list again, on the Pokémon it ended on
+    sListInSummary = FALSE;
+    sListParam.index = sListSummary.partyIndex;
+    sListParam.result = POKELIST_RESULT_DONE;
+    GCTX_ProcMgrQueueProc(OVERLAY_NONE, &POKELIST_PROC_FUNCTIONS, &sListParam);
+    return TRUE;
+}
+
+int Gen5_PartyBegin(const Gen5Party *party, const char *gen5Dir)
+{
+    if (sRunning || party->partyCount < 1 || party->partyCount > GEN5_PARTY_MAX || !Start(gen5Dir)) {
+        return FALSE;
+    }
+    GFL_HeapCreateChild(HEAPID_USER, HEAPID_PORT_BATTLE, HEAP_PORT_BATTLE_SIZE);
+    sBattleBlockCount = 0;
+    sPlaceCount = 0;
+
+    PlayerInfo *info = Keep(PlayerInfo_Create(HEAPID_PORT_BATTLE));
+    copyTrainerName(info, party->player.name);
+    setIDAsUInt(info, party->player.id);
+    setTrainerGender(info, party->player.gender);
+    PlayerInfo_SetVersion(info, Gen5_GameVersion());
+    Config *config = Keep(Config_Create(HEAPID_PORT_BATTLE));
+    Config_SetTextSpeed(config, 1);
+    Config_SetTextSpeed(&getTrainerDataBlkAddress(SaveControl_GetInstance())->config, 1);
+    sListParty = NewParty(party->party, party->partyCount);
+    sListCount = party->partyCount;
+    for (int i = 0; i < sListCount; i++) {
+        sListIdentity[i][0] = party->party[i].personality;
+        sListIdentity[i][1] = party->party[i].otId;
+    }
+    // The list's bag: empty but for the item being given. The game's bag stays the authority (gen5.h); an item the list
+    // takes from a Pokémon lands here, and the game sees it in heldAfter
+    sListBag = Keep(GFL_HeapAllocate(HEAPID_PORT_BATTLE, BagSave_GetBlockSize(), TRUE, __FILE__, __LINE__));
+    BagSave_Init(sListBag);
+    if ((party->mode == GEN5_PARTY_GIVE_ITEM || party->mode == GEN5_PARTY_GIVE_FROM_BAG) && party->item != 0
+        && !BagSave_AddItem(sListBag, party->item, 1, HEAPID_PORT_BATTLE)) {
+        printf("Gen 5: the party list can't give item %u (not in BW2's bag)\n", party->item);
+        while (sBattleBlockCount > 0) {
+            GFL_HeapFree(sBattleBlocks[--sBattleBlockCount]);
+        }
+        GFL_HeapDelete(HEAPID_PORT_BATTLE);
+        sListParty = NULL;
+        return FALSE;
+    }
+    BagCursor *bagCursor = Keep(BagCursor_Create(HEAPID_PORT_BATTLE));
+    PokeDexSave *pokedex =
+        Keep(GFL_HeapAllocate(HEAPID_PORT_BATTLE, getSizeofPokedexData(), TRUE, __FILE__, __LINE__));
+    initPokedex(pokedex);
+    Gen5_SetBattleGameData(sListParty, info, config, sListBag, bagCursor, pokedex, NULL);
+
+    // What PokeListParam_Setup (system/plist_data_setup.c) takes from BW2's game data; the blocks BW2's field has that
+    // the list only reads when the player does things this port doesn't offer are zeroed
+    memset(&sListParam, 0, sizeof(sListParam));
+    switch (party->mode) {
+    case GEN5_PARTY_SELECT:
+        sListParam.mode = POKELIST_MODE_SELECT;
+        break;
+    case GEN5_PARTY_GIVE_ITEM:
+        sListParam.mode = POKELIST_MODE_GIVE_ITEM;
+        break;
+    case GEN5_PARTY_GIVE_FROM_BAG:
+        sListParam.mode = POKELIST_MODE_GIVE_FROM_BAG;
+        break;
+    default:
+        sListParam.mode = POKELIST_MODE_FIELD;
+    }
+    sListParam.item = party->item;
+    sListParam.party = sListParty;
+    sListParam.bag = sListBag;
+    sListParam.mailbox = Keep(GFL_HeapAllocate(HEAPID_PORT_BATTLE, MailBox_GetSize(), TRUE, __FILE__, __LINE__));
+    MailBox_Clear(sListParam.mailbox);
+    sListParam.trainerData = getTrainerDataBlkAddress(SaveControl_GetInstance());
+    sListParam.reshZek = Keep(GFL_HeapAllocate(HEAPID_PORT_BATTLE, 0x400, TRUE, __FILE__, __LINE__));
+    sListParam.pokedex = pokedex;
+    sListParam.shortcut = Keep(GFL_HeapAllocate(HEAPID_PORT_BATTLE, 0x400, TRUE, __FILE__, __LINE__));
+    sListParam.trainerCard = Keep(GFL_HeapAllocate(HEAPID_PORT_BATTLE, 0x400, TRUE, __FILE__, __LINE__));
+    sListParam.playerInfo = info;
+    sListParam.index = party->cursor >= 0 && party->cursor < party->partyCount ? party->cursor : 0;
+    sHMCheck = party->hmCheck;
+    memcpy(sHMFree, party->hmFree, sizeof(sHMFree));
+    sListParam.result = POKELIST_RESULT_DONE;
+
+    NNS_GfdInitVramTransferManager(sVramTransferTasks, VRAM_TRANSFER_TASKS);
+    Gen5_SoundBattleBegin();
+    GCTX_ProcMgrQueueProc(OVERLAY_NONE, &POKELIST_PROC_FUNCTIONS, &sListParam);
+    sRunning = TRUE;
+    sPartyRunning = TRUE;
+    sListInSummary = FALSE;
+    printf("Gen 5: the party list, %d Pokémon, mode %d\n", party->partyCount, party->mode);
+    return TRUE;
+}
+
+// The out fields as if nothing happened
+static void PartyUnchanged(Gen5Party *party)
+{
+    for (int i = 0; i < party->partyCount && i < GEN5_PARTY_MAX; i++) {
+        party->order[i] = i;
+        party->heldAfter[i] = party->party[i].heldItem;
+        party->hpAfter[i] = party->party[i].hp;
+    }
+    party->fieldMove = -1;
+    party->picked = -1;
+}
+
+enum Gen5PartyResult Gen5_PartyEnd(Gen5Party *party)
+{
+    PartyUnchanged(party);
+    if (!sPartyRunning) {
+        return GEN5_PARTY_FAILED;
+    }
+    sPartyRunning = FALSE;
+    Gen5_SoundBattleEnd();
+    // The new order: each Pokémon of the list's party found among those given. A Pokémon not found (which the list
+    // can't make) leaves the order as it was
+    BOOL used[GEN5_PARTY_MAX] = { FALSE };
+    BOOL ordered = PokeParty_GetPkmCount(sListParty) == party->partyCount;
+    int order[GEN5_PARTY_MAX];
+    for (int i = 0; ordered && i < party->partyCount; i++) {
+        order[i] = ListOriginal(PokeParty_GetPkm(sListParty, i), used);
+        if (order[i] < 0) {
+            ordered = FALSE;
+        } else {
+            used[order[i]] = TRUE;
+        }
+    }
+    if (ordered) {
+        for (int i = 0; i < party->partyCount; i++) {
+            PartyPkm *pkm = PokeParty_GetPkm(sListParty, i);
+            party->order[i] = order[i];
+            party->heldAfter[order[i]] = PokeParty_GetParam(pkm, PKM_PARAM_ITEM, NULL);
+            party->hpAfter[order[i]] = PokeParty_GetParam(pkm, PKM_PARAM_HP, NULL);
+        }
+    } else {
+        printf("Gen 5: the party list's party didn't match the one given; nothing taken from it\n");
+    }
+    const s32 index = (s32)sListParam.index;
+    const u32 result = sListParam.result;
+    party->picked = index >= 0 && index < party->partyCount ? index : -1;
+    // A field move ends the list with its result (POKELIST_RESULT_CUT and on, in enum Gen5FieldMove's order); Milk
+    // Drink and Softboiled are done inside it
+    if (result >= POKELIST_RESULT_CUT && result < POKELIST_RESULT_CUT + GEN5_FIELD_MOVE_COUNT
+        && result != POKELIST_RESULT_MILK_DRINK && result != POKELIST_RESULT_SOFTBOILED) {
+        party->fieldMove = (int)(result - POKELIST_RESULT_CUT);
+    }
+    printf("Gen 5: the party list ended (result %lu, index %d)\n", (unsigned long)result, (int)index);
+    sListParty = NULL;
+    sListBag = NULL;
+    while (sBattleBlockCount > 0) {
+        GFL_HeapFree(sBattleBlocks[--sBattleBlockCount]);
+    }
+    GFL_HeapDelete(HEAPID_PORT_BATTLE);
+    if (party->picked < 0) {
+        return GEN5_PARTY_CANCEL;
+    }
+    if (party->fieldMove >= 0) {
+        return GEN5_PARTY_FIELD_MOVE;
+    }
+    if (result == POKELIST_RESULT_GIVE_ITEM) {
+        return GEN5_PARTY_GIVE_ITEM_REQUEST;
+    }
+    return GEN5_PARTY_PICKED;
+}
+
 BOOL Gen5_PortApricornBalls(void)
 {
     return sApricornBalls;
@@ -983,6 +1237,17 @@ u32 Gen5_PortCapExp(u16 species, u16 form, u32 current, u32 exp)
         return 0;
     }
     return exp < capExp - current ? exp : capExp - current;
+}
+
+u32 Gen5_PortScaleExp(u32 exp)
+{
+    const u32 multiplier = sNuzlocke.expMultiplier > 1 ? sNuzlocke.expMultiplier : 1;
+    return exp > 0xFFFFFFFFu / multiplier ? 0xFFFFFFFFu : exp * multiplier;
+}
+
+BOOL Gen5_PortNoEVs(void)
+{
+    return sNuzlocke.noEVs;
 }
 
 BOOL Gen5_PortIsDead(u32 personality)

@@ -1,0 +1,58 @@
+# Widescreen on a new game's screens: the title, the main menu, Prof. Rowan's introduction, the naming screen, the
+# bedroom, then Twinleaf Town (the check is the shots). The same steps as new_game.txt. From nothing, with
+# widescreen on:
+#   TEST_CONFIG='SecondaryScreen=true Widescreen=true WindowWidth=768 WindowHeight=432'
+mash A until menu
+wait 30
+stillshot rowan-menu
+press DOWN
+press DOWN
+press A
+wait 90
+stillshot rowan-1
+wait 120
+stillshot rowan-2
+mash A touch 128 106 until menu
+wait 30
+stillshot rowan-gender
+press A
+mash A until naming
+wait 60
+stillshot name
+touch 67 100
+touch 72 71
+wait 20
+touch 51 118
+touch 35 100
+touch 35 136
+touch 83 100
+touch 99 100
+touch 215 71
+mash A until menu
+wait 30
+stillshot rowan-confirm
+press A
+mash A until naming
+wait 60
+touch 51 100
+touch 72 71
+wait 20
+touch 35 100
+touch 147 118
+touch 147 118
+touch 99 136
+touch 215 71
+wait 60
+stillshot rowan-after-rival
+mash A until menu
+press A
+wait 60
+stillshot rowan-end-1
+wait 90
+stillshot rowan-end-2
+wait 90
+stillshot rowan-end-3
+mash A until free
+wait 30
+stillshot bedroom
+exit 0

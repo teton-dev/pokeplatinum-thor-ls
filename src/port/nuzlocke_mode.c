@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "port/nuzlocke_mode_game.h"
+#include "port/training_rules.h"
 
 #define RECORD_MAGIC 0x4C5A554E // "NUZL"
 #define RECORD_VERSION 3
@@ -53,7 +54,11 @@ typedef struct NuzlockeRecord {
     u8 critGuard;
     u8 dropped;
     u8 ballsReceived; // Normal and Hard's catch rule starts with the first Poke Balls
-    u8 reserved[40];
+    // The save's training rules (port/training_rules.h), in what were reserved bytes (zero in older records: off).
+    // They are kept apart from the Nuzlocke run: a dropped save can still change them
+    u8 noEVs;
+    u8 ivMode; // PortIVMode
+    u8 reserved[38];
     // version 2
     u16 areaCount;
     u16 reserved2;
@@ -88,6 +93,9 @@ static volatile struct {
     u8 level;
     u8 critGuard;
     u8 dropped;
+    BOOL trainingPending; // the training rules (port/training_rules.h), wanted on their own
+    u8 noEVs;
+    u8 ivMode;
 } sWanted;
 static void CheckBalls(void);
 static NuzlockeModeView sView;
@@ -211,6 +219,10 @@ static void Load(int slot, u32 saveId)
     if (sState.record.level >= NUZLOCKE_LEVEL_COUNT || sState.record.dropped) {
         sState.record.level = NUZLOCKE_OFF;
     }
+    sState.record.noEVs = sState.record.noEVs ? TRUE : FALSE;
+    if (sState.record.ivMode >= PORT_IV_MODE_COUNT) {
+        sState.record.ivMode = PORT_IV_MODE_OFF;
+    }
     sStorageError = FALSE;
 }
 
@@ -253,9 +265,10 @@ static void WriteNow(void)
     BOOL ok = NuzlockeModeGame_WriteFlash((primary + sState.index) * sectorSize, record, sizeof(*record));
     ok = NuzlockeModeGame_WriteFlash((backup + sState.index) * sectorSize, record, sizeof(*record)) && ok;
     sStorageError = !ok;
-    printf("Nuzlocke mode: %s%s%s for save %08X (record %d)%s\n", NuzlockeMode_LevelName(record->level),
-        record->critGuard ? ", crit guard" : "", record->dropped ? ", dropped" : "", (unsigned)sState.saveId,
-        sState.index, ok ? "" : ": WRITE FAILED");
+    printf("Nuzlocke mode: %s%s%s, No EVs %s, Fixed IVs %d for save %08X (record %d)%s\n",
+        NuzlockeMode_LevelName(record->level), record->critGuard ? ", crit guard" : "", record->dropped ? ", dropped" : "",
+        record->noEVs ? "on" : "off", (int)record->ivMode, (unsigned)sState.saveId, sState.index,
+        ok ? "" : ": WRITE FAILED");
 }
 
 static void Write(void)
@@ -286,8 +299,35 @@ static void ApplyChange(u8 *level, u8 *critGuard, u8 *dropped, int newLevel, int
     }
 }
 
+// Nuzlocke mode Normal or Hard holds the training rules as they are
+static BOOL TrainingLocked(int level)
+{
+    return level == NUZLOCKE_NORMAL || level == NUZLOCKE_HARD;
+}
+
+static void ApplyTrainingRequest(void)
+{
+    if (!sWanted.trainingPending) {
+        return;
+    }
+    sWanted.trainingPending = FALSE;
+    NuzlockeRecord *record = &sState.record;
+    if (sWanted.saveId != sState.saveId || TrainingLocked(NuzlockeMode_Level()) || sWanted.ivMode >= PORT_IV_MODE_COUNT
+        || (sWanted.noEVs == record->noEVs && sWanted.ivMode == record->ivMode)) {
+        return;
+    }
+    record->noEVs = sWanted.noEVs ? TRUE : FALSE;
+    record->ivMode = sWanted.ivMode;
+    // The player's Pokemon now fit the rules (the GUI warned that their old IVs and EVs are lost)
+    if (PortTraining_LocksIVsEVs(record->noEVs, record->ivMode)) {
+        NuzlockeModeGame_ApplyTrainingRules();
+    }
+    Write();
+}
+
 static void ApplyRequests(void)
 {
+    ApplyTrainingRequest();
     if (!sWanted.pending) {
         return;
     }
@@ -315,6 +355,7 @@ void NuzlockeMode_Update(void)
         // Read again when a game runs: the slot may change, or its save be replaced, meanwhile
         sState.loaded = FALSE;
         sWanted.pending = FALSE;
+        sWanted.trainingPending = FALSE;
         sView = view;
         return;
     }
@@ -338,6 +379,9 @@ void NuzlockeMode_Update(void)
     view.level = sState.record.level;
     view.critGuard = sState.record.critGuard;
     view.dropped = sState.record.dropped;
+    view.noEVs = sState.record.noEVs;
+    view.ivMode = sState.record.ivMode;
+    view.trainingLocked = TrainingLocked(sState.record.level);
     view.storageError = sStorageError;
     sView = view;
     sViewSaveId = sState.saveId;
@@ -422,6 +466,42 @@ void NuzlockeMode_RequestLevel(int level)
 void NuzlockeMode_RequestCritGuard(BOOL on)
 {
     Request(-1, on ? 1 : 0);
+}
+
+// --- the training rules (port/training_rules.h), per save -------------------------------------
+
+BOOL TrainingRules_NoEVs(void)
+{
+    return sState.loaded && sState.record.noEVs;
+}
+
+// The mode that applies: none while Nuzlocke mode Normal or Hard is on, whose IVs of 15 win (the owner's choice,
+// 2026-11-27); the save keeps its choice for when the run ends or drops to Simple
+int TrainingRules_IVMode(void)
+{
+    if (!sState.loaded || TrainingLocked(sState.record.level)) {
+        return PORT_IV_MODE_OFF;
+    }
+    return sState.record.ivMode;
+}
+
+// The save's options as chosen (the save editor stays locked while one is chosen, applied or held off)
+BOOL TrainingRules_LocksIVsEVs(void)
+{
+    return sState.loaded && PortTraining_LocksIVsEVs(sState.record.noEVs, sState.record.ivMode);
+}
+
+void TrainingRules_Request(BOOL noEVs, int ivMode)
+{
+    if (!sView.hasSave || sView.trainingLocked || ivMode < 0 || ivMode >= PORT_IV_MODE_COUNT) {
+        return;
+    }
+    sView.noEVs = noEVs ? TRUE : FALSE;
+    sView.ivMode = (u8)ivMode;
+    sWanted.saveId = sViewSaveId;
+    sWanted.noEVs = (u8)sView.noEVs;
+    sWanted.ivMode = (u8)ivMode;
+    sWanted.trainingPending = TRUE;
 }
 
 const char *NuzlockeMode_LevelName(int level)

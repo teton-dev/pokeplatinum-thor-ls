@@ -1,0 +1,72 @@
+# The training rules (docs/thor/dev/training-rules.md) in Platinum's own engine. From turtwig (Roark next: the
+# Standard cap is his strongest Pokemon's level, 14, Hard his weakest's, 12). The checks are the "[test] party" and
+# "[test] training" lines:
+# - Adaptive IVs and No EVs on: the party's IVs are 15 at most, EVs 0; a Bidoof given after has IVs of 15 at most;
+# - Bidoof (Tackle) beats a wild level 2 Bidoof: no EVs; then the same with Less Grinding: twice the EXP (Platinum's
+#   EXP doesn't depend on the winner's level);
+# - a level 14 Bidoof gains no EXP with the Standard cap, a level 12 one none with Hard, and the cap off gives EXP.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/training_rules.txt -From turtwig
+
+mash A until free
+gen5-battles off
+training state
+party
+give 399 5
+party
+training ivs adaptive
+wait 10
+training noevs on
+wait 10
+training state
+party
+give 399 5
+party
+# Bidoof (slot 1) in front with Tackle: two battles, the second with Less Grinding
+lead 1
+learn 33
+wild 399 2
+until battle
+until command
+mash A until free timeout 9000
+party
+training grind on
+wild 399 2
+until battle
+until command
+mash A until free timeout 9000
+party
+training grind off
+# The Standard cap (14): a level 14 Bidoof gains nothing
+training cap standard
+training state
+release 2
+give 399 14
+lead 2
+learn 33
+wild 399 2
+until battle
+until command
+mash A until free timeout 9000
+party
+# Hard (12): a level 12 Bidoof gains nothing
+training cap hard
+training state
+release 0
+give 399 12
+lead 2
+learn 33
+wild 399 2
+until battle
+until command
+mash A until free timeout 9000
+party
+# Off: it gains
+training cap off
+wild 399 2
+until battle
+until command
+mash A until free timeout 9000
+party
+training state
+exit 0

@@ -10,16 +10,28 @@
      if (exp == 0) {
          exp = 1;
      }
-@@ -575,6 +576,8 @@
+@@ -575,6 +576,9 @@
              if (entry->exp > 100000) {
                  entry->exp = 100000;
              }
-+            // The port: the level cap (Nuzlocke mode's, the Hard level cap setting's): no EXP past it
++            // The port: Less Grinding's twice the EXP, then the level cap (the setting's, Nuzlocke mode's): no EXP past it
++            entry->exp = Gen5_PortScaleExp(entry->exp);
 +            entry->exp = Gen5_PortCapExp(mon->core.species, mon->form, mon->core.exp, entry->exp);
          }
      }
      for (i = 0; i < numMons; i++) {
-@@ -770,6 +773,11 @@
+@@ -634,6 +638,10 @@
+     u32 field;
+     u32 total;
+ 
++    // The port: No EVs (the port's training rules): none gained
++    if (Gen5_PortNoEVs()) {
++        return;
++    }
+     species = GetBattleMonSpecies(defeated);
+     form = GetBattleMonStat(defeated, BATTLEMON_FORM);
+     for (i = 0; i < 6; i++) {
+@@ -770,6 +778,11 @@
          if (ItemGetParam(item, 0xf) == 4) {
              if (ThrowBall(flow, mon, item)) {
                  BattleClient_SubItem(flow->mainModule, clientId, item);
@@ -31,7 +43,7 @@
              }
              return FALSE;
          }
-@@ -879,6 +887,12 @@
+@@ -879,6 +892,12 @@
          }
      }
      if (BtlSetup_GetBattleType(flow->mainModule) == BTL_TYPE_WILD) {
@@ -44,11 +56,10 @@
          if (targetPos != BTL_POS_NONE) {
              caught = CheckBallCapture(flow, mon, target, item, &shakes, &critical);
              if (caught) {
-@@ -898,7 +912,83 @@
-     }
+@@ -899,6 +918,82 @@
      return FALSE;
  }
-+
+ 
 +// The port: in HeartGold and SoulSilver (Gen5_PortApricornBalls), the catch rate an Apricorn Ball gives the target, as
 +// HGSS's battle_command.c works it out (its quirks kept: the Heavy Ball's penalty for light Pokemon checks the catch
 +// rate, not the weight); the species' own rate for any other ball, and in Platinum
@@ -70,7 +81,7 @@
 +    case ITEM_LEVEL_BALL: {
 +        u32 attacker = GetBattleMonStat(mon, BATTLEMON_LEVEL);
 +        u32 defender = GetBattleMonStat(target, BATTLEMON_LEVEL);
- 
++
 +        if (attacker <= defender) {
 +        } else if (attacker / 2 <= defender) {
 +            rate *= 2;
@@ -128,7 +139,7 @@
  // Whether a ball catches its target, with how many times it shakes and whether it was a critical capture
  static BOOL CheckBallCapture(BtlServerFlow *flow, BattleMon *mon, BattleMon *target, u16 item, u8 *shakes,
                               u8 *critical) {
-@@ -924,7 +1014,8 @@
+@@ -924,7 +1019,8 @@
      }
      species = GetBattleMonSpecies(target);
      form = GetBattleMonStat(target, BATTLEMON_FORM);
@@ -138,7 +149,7 @@
      rate = (u32)FX_MUL(rate, GetBallCaptureMod(flow, mon, target, item)) / maxHP;
      switch (GetBattleMonStatus(target)) {
      case CONDITION_SLEEP:
-@@ -1041,6 +1132,12 @@
+@@ -1041,6 +1137,12 @@
              return FX32_CONST(5);
          }
          break;

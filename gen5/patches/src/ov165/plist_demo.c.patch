@@ -1,0 +1,14 @@
+--- a/src/ov165/plist_demo.c
++++ b/src/ov165/plist_demo.c
+@@ -120,8 +120,9 @@
+     u8 i;
+     u8 count;
+ 
+-    wk->particleHeaps[slot] = allocConfigDSSoftwareFeature(wk->heapId, 0x5000, "plist_demo.c", 196);
+-    wk->particles[slot] = Particle_CreateSystem(wk->particleHeaps[slot], 0x5000, FALSE, wk->heapId);
++    // The port: twice the work, for the particle library's 64-bit structures (as btlv_effvm.c's patch)
++    wk->particleHeaps[slot] = allocConfigDSSoftwareFeature(wk->heapId, 0x5000 * 2, "plist_demo.c", 196);
++    wk->particles[slot] = Particle_CreateSystem(wk->particleHeaps[slot], 0x5000 * 2, FALSE, wk->heapId);
+     Particle_SetResource(wk->particles[slot], resource, FALSE, GFL_VBlankGetTCBMgr());
+     PokeListPlate_GetCursorPos(wk, wk->plates[plate], &pos);
+     pos.x -= 40;

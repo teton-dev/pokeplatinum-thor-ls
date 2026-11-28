@@ -1,0 +1,16 @@
+# Gen 5 screens: a party with a Pokemon holding mail keeps Platinum's own party menu (its mail is the game's). From the
+# turtwig fixture: Turtwig holds Grass Mail (137); X > POKEMON shows Platinum's menu, and the log says why.
+# Needs the BW2 import in the data folder (gen5/ beside the extracted ROM; the import itself is gen5-import).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_mail.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+hold 137
+press X
+wait 40
+press A
+wait 300
+shot platinum-party
+mash B for 200
+exit 0

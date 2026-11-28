@@ -3,8 +3,10 @@ package org.pokeplatinum.port;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -26,6 +28,7 @@ import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -86,6 +89,10 @@ public class NativeSettings extends FrameLayout {
     private final TextView pageTitle;
     private final TextView pageSummary;
     private final TextView backArrow;
+    /** The header's top right: the running game's icon and name (state "game"). */
+    private final ImageView gameIcon;
+    private final TextView gameName;
+    private String gameKey = "";
     /** A carts screen (renderScreen) is showing instead of a page. */
     private boolean screenMode;
 
@@ -115,6 +122,11 @@ public class NativeSettings extends FrameLayout {
     private final Map<Long, View> focusables = new HashMap<>();
     private final List<View> railRows = new ArrayList<>();
     private long lastPageEventAt;
+
+    /** A row's "i" pop-up while it is open, and the button that opened it. */
+    private View infoOverlay;
+    private ScrollView infoScroll;
+    private View infoFrom;
 
     // The left stick as a D-pad
     private int stickDirection;
@@ -152,11 +164,15 @@ public class NativeSettings extends FrameLayout {
         rail.setOrientation(LinearLayout.VERTICAL);
         rail.setBackgroundColor(RAIL);
         rail.setPadding(dp(16), dp(22), dp(16), dp(12));
-        TextView app = text(activity.getString(R.string.app_name), 24, TEXT, true);
-        rail.addView(app);
+        // The app's name with "Settings" beside it, on one baseline
+        LinearLayout brand = new LinearLayout(themed);
+        brand.setOrientation(LinearLayout.HORIZONTAL);
+        brand.setPadding(0, 0, 0, dp(14));
+        brand.addView(text(activity.getString(R.string.app_name), 24, TEXT, true));
         TextView sub = text("Settings", 14, accent, true);
-        sub.setPadding(0, 0, 0, dp(14));
-        rail.addView(sub);
+        sub.setPadding(dp(8), 0, 0, 0);
+        brand.addView(sub);
+        rail.addView(brand);
         if (activity.hasCartridges()) {
             // An app with a game picker of its own (SinjohDS): the way back to it, above the pages
             TextView cartridges = text("Cartridges", 17, TEXT, true);
@@ -178,7 +194,7 @@ public class NativeSettings extends FrameLayout {
         railList.setOrientation(LinearLayout.VERTICAL);
         railScroll.addView(railList);
         rail.addView(railScroll, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
-        TextView hint = text("L / R: pages   B: back   R3: close", 12, TEXT_OFF, false);
+        TextView hint = text("L / R: switch page", 12, TEXT_OFF, false);
         hint.setPadding(dp(4), dp(10), 0, 0);
         rail.addView(hint);
         root.addView(rail, new LinearLayout.LayoutParams(dp(280), LayoutParams.MATCH_PARENT));
@@ -203,6 +219,19 @@ public class NativeSettings extends FrameLayout {
         titles.addView(pageTitle);
         titles.addView(pageSummary);
         header.addView(titles, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        gameIcon = new ImageView(themed);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        ilp.leftMargin = dp(12);
+        ilp.rightMargin = dp(8);
+        header.addView(gameIcon, ilp);
+        gameName = text("", 15, TEXT, true);
+        gameName.setSingleLine(true);
+        gameName.setEllipsize(TextUtils.TruncateAt.END);
+        gameName.setMaxWidth(dp(220));
+        gameName.setPadding(0, 0, dp(8), 0);
+        header.addView(gameName);
+        gameIcon.setVisibility(GONE);
+        gameName.setVisibility(GONE);
         TextView close = text("✕", 22, TEXT_DIM, false);
         close.setGravity(Gravity.CENTER);
         close.setBackground(rowBackground(0x00000000, dp(24)));
@@ -287,6 +316,7 @@ public class NativeSettings extends FrameLayout {
         open = false;
         capturing = false;
         screenMode = false;
+        hideInfo();
         setPickerMode(false);
         animate().alpha(0f).setDuration(90).withEndAction(() -> {
             if (!open) {
@@ -314,6 +344,7 @@ public class NativeSettings extends FrameLayout {
         backArrow.setVisibility(screen.optBoolean("back", true) ? VISIBLE : GONE);
         pageTitle.setText(screen.optString("title"));
         pageSummary.setVisibility(GONE);
+        showGame(null); // the carts screens are about other games
         setPickerMode(PICKER_SCREEN.equals(screen.optString("title")));
 
         JSONArray items = next.getJSONArray("items");
@@ -434,6 +465,7 @@ public class NativeSettings extends FrameLayout {
             gen = -1;
         }
         state = next;
+        showGame(next.optJSONObject("game"));
         JSONArray pages = next.getJSONArray("pages");
         int newPage = next.getInt("page");
         boolean newList = next.getBoolean("list");
@@ -469,6 +501,9 @@ public class NativeSettings extends FrameLayout {
         }
         backArrow.setVisibility(wide ? GONE : VISIBLE);
 
+        if (newPage != page || newList != listMode) {
+            hideInfo();
+        }
         if (newPage >= 0 && newPage < pages.length()) {
             JSONObject p = pages.getJSONObject(newPage);
             pageTitle.setText(p.optString("name"));
@@ -514,6 +549,33 @@ public class NativeSettings extends FrameLayout {
         listMode = newList;
     }
 
+    /**
+     * The running game at the header's top right: its name and, from its cart's folder, its DS icon. null (or a
+     * state without one) hides them.
+     */
+    private void showGame(JSONObject game) {
+        String name = game == null ? "" : game.optString("name");
+        String id = game == null ? "" : game.optString("id");
+        String key = name.isEmpty() ? "" : id + '\n' + name;
+        if (key.equals(gameKey)) {
+            return;
+        }
+        gameKey = key;
+        GameCart cart = name.isEmpty() ? null : GameCart.in(id.isEmpty() ? activity.dataDirectory()
+            : new File(new File(activity.dataDirectory(), "carts"), id));
+        // An official game by its version, as the picker names it (an engine may only know it as "Pokemon")
+        boolean official = cart != null && cart.isOfficial() && !cart.baseVersion().isEmpty();
+        gameName.setText(official ? "Pokémon " + cart.baseVersion() : name);
+        gameName.setVisibility(name.isEmpty() ? GONE : VISIBLE);
+        Bitmap icon = cart == null ? null : cart.icon();
+        if (icon != null) {
+            BitmapDrawable drawable = new BitmapDrawable(getResources(), icon);
+            drawable.setFilterBitmap(false); // the DS's pixels, sharp
+            gameIcon.setImageDrawable(drawable);
+        }
+        gameIcon.setVisibility(icon != null ? VISIBLE : GONE);
+    }
+
     private void buildRail(JSONArray pages) throws JSONException {
         railList.removeAllViews();
         railRows.clear();
@@ -554,6 +616,9 @@ public class NativeSettings extends FrameLayout {
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.getJSONObject(i);
             key.append(item.optString("t")).append(':').append(item.optLong("id")).append(';');
+            if (item.has("info")) {
+                key.append("i;");
+            }
             JSONArray options = item.optJSONArray("options");
             if (options != null) {
                 key.append(options.length()).append(';');
@@ -569,6 +634,7 @@ public class NativeSettings extends FrameLayout {
     }
 
     private void buildItems(JSONArray items) throws JSONException {
+        hideInfo(); // its button goes with the rows
         column.removeAllViews();
         binders.clear();
         focusables.clear();
@@ -579,6 +645,11 @@ public class NativeSettings extends FrameLayout {
     }
 
     private Binder addItem(JSONObject item) throws JSONException {
+        Binder binder = addRowItem(item);
+        return item.has("info") && binder != null ? addInfo(item, binder) : binder;
+    }
+
+    private Binder addRowItem(JSONObject item) throws JSONException {
         switch (item.optString("t")) {
         case "section": return addSection(item);
         case "note": return addNote(item);
@@ -597,6 +668,130 @@ public class NativeSettings extends FrameLayout {
         case "panel": return addPanel(item);
         case "tiles": return addTiles(item);
         default: return null;
+        }
+    }
+
+    // --- the "i" beside a row (SIM::UI::NextInfo) ------------------------------------------------
+
+    /** Puts an "i" button to the right of the row just added; it opens the row's longer explanation. */
+    private Binder addInfo(JSONObject item, Binder rowBinder) {
+        View row = column.getChildAt(column.getChildCount() - 1);
+        column.removeView(row);
+        LinearLayout line = new LinearLayout(getContext());
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.addView(row, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        TextView button = text("\u24d8", 24, accent, false);
+        button.setGravity(Gravity.CENTER);
+        button.setFocusable(true);
+        button.setBackground(rowBackground(CARD, dp(14)));
+        button.setContentDescription("More information");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), LayoutParams.MATCH_PARENT);
+        lp.leftMargin = dp(6);
+        line.addView(button, lp);
+        addRow(line);
+        final String[] words = new String[2]; // title, text
+        button.setOnClickListener(v -> showInfo(words[0], words[1], v));
+        Binder b = it -> {
+            rowBinder.bind(it);
+            words[0] = it.optString("label");
+            words[1] = it.optString("info");
+        };
+        bindNow(b, item);
+        return b;
+    }
+
+    /**
+     * The pop-up: a card over the settings, in this view rather than a dialog, so it also shows (and takes the pad)
+     * on a second screen. A, B or a tap beside it closes it.
+     */
+    private void showInfo(String title, String body, View from) {
+        hideInfo();
+        FrameLayout scrim = new FrameLayout(getContext());
+        scrim.setBackgroundColor(0xB3000000);
+        scrim.setClickable(true);
+        scrim.setOnClickListener(v -> closeInfo());
+        LinearLayout card = new LinearLayout(getContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(22), dp(18), dp(22), dp(16));
+        card.setBackground(plain(CARD, dp(16)));
+        card.setClickable(true);
+        card.addView(text(title, 19, TEXT, true));
+        TextView words = text(body, 15, TEXT, false);
+        words.setLineSpacing(0, 1.15f);
+        infoScroll = new ScrollView(getContext());
+        infoScroll.addView(words);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1);
+        slp.topMargin = dp(10);
+        slp.bottomMargin = dp(14);
+        card.addView(infoScroll, slp);
+        TextView ok = pairButton();
+        ok.setText("OK");
+        ok.setTextColor(ON_ACCENT);
+        ok.setBackground(accentBackground());
+        ok.setOnClickListener(v -> closeInfo());
+        card.addView(ok, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        int width = Math.min(dp(520), Math.round(getWidth() * 0.9f));
+        // As tall as the words ask, up to the screen: the scroll view takes what the title and OK leave
+        card.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED);
+        words.measure(MeasureSpec.makeMeasureSpec(width - dp(44), MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED);
+        int wanted = card.getMeasuredHeight() + words.getMeasuredHeight();
+        int height = Math.min(wanted, Math.round(getHeight() * 0.9f));
+        scrim.addView(card, new LayoutParams(width, height, Gravity.CENTER));
+        addView(scrim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        infoOverlay = scrim;
+        infoFrom = from;
+        takeFocus(ok, View.FOCUS_DOWN);
+    }
+
+    private void hideInfo() {
+        if (infoOverlay != null) {
+            removeView(infoOverlay);
+            infoOverlay = null;
+            infoScroll = null;
+            infoFrom = null;
+        }
+    }
+
+    /** Closes the pop-up and gives the pad's cursor back to its "i". */
+    private void closeInfo() {
+        View from = infoFrom;
+        hideInfo();
+        if (from != null && from.isAttachedToWindow()) {
+            takeFocus(from, View.FOCUS_DOWN);
+        }
+    }
+
+    /** The pad while the pop-up is up: nothing reaches the settings behind it. */
+    private void handleInfoKey(KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN) {
+            return;
+        }
+        switch (event.getKeyCode()) {
+        case KeyEvent.KEYCODE_DPAD_UP:
+            infoScroll.smoothScrollBy(0, -dp(80));
+            break;
+        case KeyEvent.KEYCODE_DPAD_DOWN:
+            infoScroll.smoothScrollBy(0, dp(80));
+            break;
+        case KeyEvent.KEYCODE_BUTTON_A:
+        case KeyEvent.KEYCODE_BUTTON_B:
+        case KeyEvent.KEYCODE_BACK:
+        case KeyEvent.KEYCODE_ESCAPE:
+        case KeyEvent.KEYCODE_DPAD_CENTER:
+        case KeyEvent.KEYCODE_ENTER:
+        case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            if (event.getRepeatCount() == 0) {
+                closeInfo();
+            }
+            break;
+        case KeyEvent.KEYCODE_BUTTON_THUMBR:
+        case KeyEvent.KEYCODE_BUTTON_MODE:
+            if (event.getRepeatCount() == 0) {
+                nativeEvent("close");
+            }
+            break;
+        default:
+            break;
         }
     }
 
@@ -1079,6 +1274,10 @@ public class NativeSettings extends FrameLayout {
             return true;
         }
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (infoOverlay != null) {
+            handleInfoKey(event);
+            return true;
+        }
         switch (code) {
         case KeyEvent.KEYCODE_BUTTON_A:
         case KeyEvent.KEYCODE_DPAD_CENTER:
@@ -1167,6 +1366,9 @@ public class NativeSettings extends FrameLayout {
         }
         if (capturing) {
             return false; // axes can be chosen for a control: SDL gets them
+        }
+        if (infoOverlay != null) {
+            return true;
         }
         float x = event.getAxisValue(MotionEvent.AXIS_X);
         float y = event.getAxisValue(MotionEvent.AXIS_Y);

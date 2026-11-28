@@ -27,6 +27,7 @@ archives do this in a `licenses/` folder, built from the files listed here.
 | [RapidJSON](https://github.com/Tencent/rapidjson) 1.1.0 | JSON | MIT (plus the notices in its file) | [licenses/rapidjson.txt](licenses/rapidjson.txt) |
 | [Dear ImGui](https://github.com/ocornut/imgui) (bundled in libntr) | settings, Gear and debug UI | MIT | [licenses/dear-imgui.txt](licenses/dear-imgui.txt) |
 | Other code bundled in libntr (`libraries/sim/src/`): blip_buf (LGPL-2.1), fireflower (BSD-3-Clause), ImGuiFileDialog, stb, glad | audio resampling, sound, file dialogs, images, GL loading | see each folder in libntr | in libntr |
+| [XZ Embedded](https://github.com/tukaani-project/xz-embedded) (bundled in libntr, `libraries/sim/src/xz`) | LZMA-compressed xdelta patches | BSD Zero Clause | [licenses/xz-embedded.txt](licenses/xz-embedded.txt) |
 | [Atkinson Hyperlegible](https://brailleinstitute.org/freefont) (embedded by port-common) | the Gear and settings font | SIL Open Font License 1.1 | [licenses/AtkinsonHyperlegible-OFL.txt](licenses/AtkinsonHyperlegible-OFL.txt) |
 
 blip_buf is LGPL-2.1 and is linked statically. Its source, and the source of everything it is linked with, is in
@@ -44,6 +45,8 @@ this repository and its subprojects, so the build can be redone with a modified 
 | Art | Artist | Terms | Text |
 |---|---|---|---|
 | The player's back sprites in Gen 5 battles, Dawn (`gen5/art/sheets/trainer_dawn_fullspritesheet.png`) and Lucas (`gen5/art/sheets/trainer_lucas_fullspritesheet.png`), and the textures converted from them (`gen5/art/*_back.png`) | Dawn by PokemonBrendan, Lucas by tebited15 | Commissioned by this fork's owner and included with the owner's permission; not under the repository's license | [licenses/player-back-sprites.txt](licenses/player-back-sprites.txt) |
+| Ethan's back sprite in Gen 5 battles (`gen5/art/sheets/trainer_ethan_fullspritesheet.png`, `gen5/art/ethan_back.png`) | Custom art made for this fork | Not under the repository's license | [licenses/player-back-sprites.txt](licenses/player-back-sprites.txt) |
+| Lyra's back sprite in Gen 5 battles (`gen5/art/sheets/trainer_lyra_fullspritesheet.png`, `gen5/art/lyra_back.png`) | ["Pokemon BW Lyra Backsprite"](https://www.deviantart.com/justabombyt/art/Pokemon-BW-Lyra-Backsprite-304803590) by JustabombYT, edited by MasterVictini | The artist asks to be credited; no license shown. Not under the repository's license | [licenses/player-back-sprites.txt](licenses/player-back-sprites.txt) |
 | The DS cartridge in SinjohDS's game pickers (`android/app/src/sinjohds/assets/cart/cart.mesh`, converted by `tools/android/cart_mesh.py`) | ["Nintendo DS Cartridge"](https://skfb.ly/6T7QM) by [Pcwer](https://sketchfab.com/Pcwer) | [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): converted to the app's mesh format, recoloured dark grey, the game's icon drawn on its label, a square added on its back for text | [licenses/ds-cartridge-model.txt](licenses/ds-cartridge-model.txt) |
 
 The art shows Nintendo, Game Freak and Creatures' characters (see above).

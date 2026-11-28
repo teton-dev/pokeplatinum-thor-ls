@@ -929,6 +929,17 @@ static int ov77_021D2D08(ApplicationManager *appMan, int *param1)
     return 1;
 }
 
+#ifdef SDK_PORT
+// Widescreen (src/port/widescreen.c): the opening's second scene is past the Pokemon logo, at the city the player runs
+// through and the bands the starters cross (its layers scroll and repeat across a wide screen; the logo's do not)
+BOOL GameOpening_PortPastLogo(ApplicationManager *appMan)
+{
+    const UnkStruct_ov77_021D2E9C *data = ApplicationManager_Data(appMan);
+    // (ov77_021D4230's steps: the logo and its bubbles to step 4, the city from step 5, at frame 1650 or so)
+    return appMan->procState == 2 && data != NULL && data->unk_34.unk_00 >= 3 && data->unk_34.unk_01 >= 5;
+}
+#endif
+
 static int ov77_021D2D94(ApplicationManager *appMan, int *param1)
 {
     UnkStruct_ov77_021D2E9C *v0 = ApplicationManager_Data(appMan);

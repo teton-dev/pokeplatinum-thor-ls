@@ -16,15 +16,17 @@ typedef struct {
     BOOL drawEveryFrame; // draw the in-between DS frames of 30 Hz scenes too (see port/frame_rate.h)
     BOOL instantText; // see port/speed_up.h
     BOOL instantBars;
+    BOOL pokemonNamesNormalCase; // PokemonNamesNormalCase: port-common's port/text_case.h (off by default)
     BOOL hmFree; // field moves without HMs: see port/hm_free.h
     BOOL hmNoBadges; // field moves without their badges: see port/hm_free.h
-    BOOL hardLevelCap; // no battle EXP past the level cap (Gear_LevelCap)
+    int levelCap; // LevelCap: PortLevelCap (port/training_rules.h): no battle EXP past the next boss's level
+    BOOL lessGrinding; // LessGrinding: twice the battle EXP (port/training_rules.h)
     BOOL repelPrompt;  // "Use another Repel?" (port/repel_prompt.h)
     BOOL expShareAll;  // the whole party gets EXP, Gen 6 style (port/cheats.h)
     int cameraTilt; // Overworld camera: 0 standard, 1 slightly lower, 2 lower (port/camera_tilt.h)
     BOOL infiniteTMs; // TMs aren't used up or sold (port/infinite_tm.h)
     BOOL followerPokemon; // the party's first Pokemon walks behind the player (port/follower.h)
-    BOOL gen5Screens; // the Pokemon summary (and later the PC and party) in Black 2 and White 2's own screens (port/gen5_summary.h)
+    BOOL gen5Screens; // the party screen and the Pokemon summary in Black 2 and White 2's own (gen5/game/gen5_screens.h); implies infiniteTMs
     BOOL gen5Battles; // wild battles in Black 2 and White 2's engine, with their ROM imported (port/gen5_battle.h)
     int clockOffsetMinutes; // the game's clock runs this far ahead of the device's (SIM_SetClockOffset)
     BOOL nuzlocke;          // Nuzlocke helper (port/nuzlocke.h)

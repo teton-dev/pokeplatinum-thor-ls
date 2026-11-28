@@ -1,0 +1,17 @@
+# The training rules on a trainer's party (docs/thor/dev/training-rules.md): with Adaptive IVs and No EVs, the
+# "Training rules: trainer class" line shows its first Pokemon's IVs as the battle builds the party: Roark's (Platinum's
+# trainer 246, a Gym Leader) 20 each, EVs 0. Edit the trainer to 851 (the rival: capped at 15), 264 (Lucian, Elite
+# Four: 25), 267 (Cynthia: 31) or 1 (a route trainer: its own). From turtwig:
+#
+#   tools\windows\test.ps1 -Script tests/scripts/training_rules_trainer.txt -From turtwig
+
+mash A until free
+gen5-battles off
+training ivs adaptive
+wait 10
+training noevs on
+wait 10
+training state
+trainer 246
+until battle
+exit 0

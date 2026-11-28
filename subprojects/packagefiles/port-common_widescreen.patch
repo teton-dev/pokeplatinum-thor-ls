@@ -1,0 +1,225 @@
+--- a/meson.build
++++ b/meson.build
+@@ -56,6 +56,8 @@
+     'src/save_version.c',
+     'src/shiny_hunt.c',
+ )
++# Widescreen's game-neutral game side (layer recipes, floating windows, BW2's gauges)
++port_common_sources += files('src/widescreen_layers.c')
+ # The Gear needs the game's Gear_* data adapters (port/gear_*.h): a game without them yet leaves it out
+ if get_option('gear')
+     port_common_sources += files('src/gear_ui.cpp')
+--- /dev/null
++++ b/include/port/widescreen_layers.h
+@@ -0,0 +1,59 @@
++#ifndef PORT_COMMON_PORT_WIDESCREEN_LAYERS_H
++#define PORT_COMMON_PORT_WIDESCREEN_LAYERS_H
++
++// Widescreen, the game-neutral part of the game side (pokeplatinum's docs/thor/dev/widescreen.md). libntr draws a wide
++// scene from what the game asks for every frame: which 2D layers reach the sides and how (SIM_SetWidescreen*). Each
++// game's widescreen.c decides what the screen it shows wants (its own tables of screens) and hands it over here as one
++// WideLayers; the rules that don't depend on the game (where floating windows go, BW2's gauges) are here too.
++
++#include <nitro/types.h>
++#include <simulator/sim.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// How a wide scene's 2D layers fill the sides (bit n of a BG mask: BGn; of an OBJ mask: priority n). See libntr's
++// simulator/sim.h for each call. Zeroed: the 2D stays in the 4:3 middle
++typedef struct WideLayers {
++    u8 wideBgs; // drawn across the whole width from their tilemaps (a backdrop that scrolls)
++    u8 mirrorBgs; // of wideBgs, the ones whose sides mirror the picture
++    u8 edgeBgs; // their edge columns continued across the sides
++    u8 edgeMirrorBgs; // of edgeBgs, the ones whose sides mirror the picture
++    u8 stripeBgs; // their sides repeat the column stripeColumn (wins over the edge and the mirror)
++    u8 objWrap; // OBJs repeated across the sides, the picture wrapping around
++    u8 objEdge; // OBJs' dark pixels at the picture's edges continued
++    u8 scale3D; // libntr narrows the 3D (2D-placed 3D sprites keep their shape), the game's projection left 4:3
++    float stripeColumn; // 0 to 1 across the picture (wideStripe's column)
++    int shiftCount;
++    SIM_WideShift shifts[SIM_WIDE_SHIFTS_MAX]; // rectangles moved sideways (floating windows, gauges)
++} WideLayers;
++
++// Everything the wide scene wants this frame: wide or not (the screen pillarboxed), and its layers (NULL: none)
++void Widescreen_ApplyLayers(BOOL wide, const WideLayers *layers);
++
++// The width of each side of the 4:3 picture in a wide scene, in DS pixels (0 when the scene isn't wide)
++int Widescreen_SideWidth(void);
++
++// One rectangle of the 4:3 picture moved dx pixels sideways (SIM_WideShift), appended to layers->shifts (ignored once
++// they are full, or with dx 0)
++void Widescreen_AddShift(WideLayers *layers, int x, int y, int width, int height, int dx, u8 bgLayers, u8 objPriorities);
++
++// Floating windows: the field's windows that hug the 4:3 picture's left or right edge (the save window, the start menu,
++// a Yes/No or a money window) go to the wide screen's edge on that side. Found from the layer's tilemap (tilemap: its
++// entries, widthTiles wide, as the game's BgConfig keeps them; tile 0 empty), as blocks of tiles connected to each
++// other (a window with its frame), at most WIDE_FLOATING_MAX_TILES wide (the message box, as wide as the screen,
++// stays). Each side's windows move as one rectangle; rightObjs: OBJ priorities that move with the right side's
++// (Platinum's start menu icons). Appended to layers->shifts
++#define WIDE_FLOATING_MAX_TILES 16
++void Widescreen_AddFloatingWindows(WideLayers *layers, const u16 *tilemap, int widthTiles, int bgLayer, u8 rightObjs);
++
++// Black 2 and White 2's battle gauges (OBJ priority 1): the foes' (the upper left) and the player's (the lower right) a
++// little further out, into the sides. Appended to layers->shifts
++void Widescreen_AddGen5GaugeShifts(WideLayers *layers);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+--- /dev/null
++++ b/src/widescreen_layers.c
+@@ -0,0 +1,149 @@
++// Widescreen, the game-neutral part of the game side: see include/port/widescreen_layers.h
++#include "port/widescreen_layers.h"
++
++#include <nitro.h>
++#include <string.h>
++
++#include <simulator/sim.h>
++
++void Widescreen_ApplyLayers(BOOL wide, const WideLayers *layers)
++{
++    static const WideLayers none = { .stripeColumn = 255.0f / 256.0f };
++    if (layers == NULL || !wide) {
++        layers = &none;
++    }
++    SIM_SetWidescreenSceneOptions(layers->scale3D, layers->wideBgs);
++    SIM_SetWidescreenObjWrap(layers->objWrap);
++    SIM_SetWidescreenBgMirror(layers->mirrorBgs);
++    SIM_SetWidescreenBgEdgeExtend(layers->edgeBgs);
++    SIM_SetWidescreenBgEdgeMirror(layers->edgeMirrorBgs);
++    SIM_SetWidescreenBgStripe(layers->stripeBgs, layers->stripeColumn);
++    SIM_SetWidescreenObjEdgeExtend(layers->objEdge);
++    SIM_SetWidescreenShifts(layers->shifts, layers->shiftCount);
++    SIM_SetWidescreenScene(wide);
++}
++
++int Widescreen_SideWidth(void)
++{
++    if (!SIM_IsWidescreenActive()) {
++        return 0;
++    }
++    return (int)((SIM_WidescreenRatio() - 1.0f) * 128.0f);
++}
++
++void Widescreen_AddShift(WideLayers *layers, int x, int y, int width, int height, int dx, u8 bgLayers, u8 objPriorities)
++{
++    if (layers->shiftCount >= SIM_WIDE_SHIFTS_MAX || width <= 0 || height <= 0 || dx == 0) {
++        return;
++    }
++    SIM_WideShift *shift = &layers->shifts[layers->shiftCount++];
++    shift->x = (short)x;
++    shift->y = (short)y;
++    shift->width = (short)width;
++    shift->height = (short)height;
++    shift->dx = (short)dx;
++    shift->bgLayers = bgLayers;
++    shift->objPriorities = objPriorities;
++}
++
++#define SCREEN_TILES_X 32
++#define SCREEN_TILES_Y 24
++
++typedef struct TileBox {
++    int left, top, right, bottom; // tiles, inclusive
++} TileBox;
++
++static void BoxUnion(TileBox *box, const TileBox *other, BOOL *any)
++{
++    if (!*any) {
++        *box = *other;
++        *any = TRUE;
++        return;
++    }
++    box->left = other->left < box->left ? other->left : box->left;
++    box->top = other->top < box->top ? other->top : box->top;
++    box->right = other->right > box->right ? other->right : box->right;
++    box->bottom = other->bottom > box->bottom ? other->bottom : box->bottom;
++}
++
++void Widescreen_AddFloatingWindows(WideLayers *layers, const u16 *tilemap, int widthTiles, int bgLayer, u8 rightObjs)
++{
++    const int side = Widescreen_SideWidth();
++    if (tilemap == NULL || side <= 0 || (widthTiles != 32 && widthTiles != 64)) {
++        return;
++    }
++    // The screen's tiles that hold something (the layer unscrolled: the field's windows layer). A 64-tile-wide map
++    // keeps its left 32 columns in its first 32x32 block
++    u8 filled[SCREEN_TILES_Y][SCREEN_TILES_X];
++    for (int row = 0; row < SCREEN_TILES_Y; row++) {
++        for (int col = 0; col < SCREEN_TILES_X; col++) {
++            filled[row][col] = (tilemap[row * 32 + col] & 0x3FF) != 0;
++        }
++    }
++    // Blocks of filled tiles touching each other (4-connected): a window and its frame
++    TileBox left = { 0 }, right = { 0 };
++    BOOL anyLeft = FALSE, anyRight = FALSE;
++    u8 seen[SCREEN_TILES_Y][SCREEN_TILES_X];
++    memset(seen, 0, sizeof(seen));
++    u16 stack[SCREEN_TILES_X * SCREEN_TILES_Y];
++    for (int row = 0; row < SCREEN_TILES_Y; row++) {
++        for (int col = 0; col < SCREEN_TILES_X; col++) {
++            if (!filled[row][col] || seen[row][col]) {
++                continue;
++            }
++            TileBox box = { col, row, col, row };
++            int top = 0;
++            stack[top++] = (u16)(row * SCREEN_TILES_X + col);
++            seen[row][col] = 1;
++            while (top > 0) {
++                const int cell = stack[--top];
++                const int r = cell / SCREEN_TILES_X, c = cell % SCREEN_TILES_X;
++                box.left = c < box.left ? c : box.left;
++                box.right = c > box.right ? c : box.right;
++                box.top = r < box.top ? r : box.top;
++                box.bottom = r > box.bottom ? r : box.bottom;
++                static const int steps[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
++                for (int k = 0; k < 4; k++) {
++                    const int nr = r + steps[k][0], nc = c + steps[k][1];
++                    if (nr >= 0 && nr < SCREEN_TILES_Y && nc >= 0 && nc < SCREEN_TILES_X && filled[nr][nc] && !seen[nr][nc]) {
++                        seen[nr][nc] = 1;
++                        stack[top++] = (u16)(nr * SCREEN_TILES_X + nc);
++                    }
++                }
++            }
++            if (box.right - box.left + 1 > WIDE_FLOATING_MAX_TILES) {
++                continue; // the message box, a bar: stays
++            }
++            if (box.left <= 1) {
++                BoxUnion(&left, &box, &anyLeft);
++            } else if (box.right >= SCREEN_TILES_X - 2) {
++                BoxUnion(&right, &box, &anyRight);
++            }
++        }
++    }
++    const u8 bgBit = (u8)(1 << bgLayer);
++    if (anyLeft) {
++        Widescreen_AddShift(layers, left.left * 8, left.top * 8, (left.right - left.left + 1) * 8, (left.bottom - left.top + 1) * 8,
++            -side, bgBit, 0);
++    }
++    if (anyRight) {
++        Widescreen_AddShift(layers, right.left * 8, right.top * 8, (right.right - right.left + 1) * 8,
++            (right.bottom - right.top + 1) * 8, side, bgBit, rightObjs);
++    }
++}
++
++// How far BW2's gauges go into the sides: a little (the sides are about 43 pixels at 16:9)
++#define GEN5_GAUGE_SPREAD 16
++
++void Widescreen_AddGen5GaugeShifts(WideLayers *layers)
++{
++    int spread = Widescreen_SideWidth();
++    spread = spread > GEN5_GAUGE_SPREAD ? GEN5_GAUGE_SPREAD : spread;
++    if (spread <= 0) {
++        return;
++    }
++    // btlv_gauge.c's places: the foes' gauges centred at x 44 to 48, y 20 to 58 (singles, doubles, triples), the
++    // player's at x 216 to 224, y 98 to 136. The halves of the screen split at y 82 keep the two sides apart
++    Widescreen_AddShift(layers, 0, 0, 128, 82, -spread, 0, 1 << 1);
++    Widescreen_AddShift(layers, 128, 82, 128, 78, spread, 0, 1 << 1);
++}

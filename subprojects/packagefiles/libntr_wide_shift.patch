@@ -1,0 +1,163 @@
+--- a/include/simulator/sim.h
++++ b/include/simulator/sim.h
+@@ -289,6 +289,24 @@
+ // leftmost and rightmost columns continue across the sides of a wide scene, for a black bar that reaches the
+ // screen's edge (the Gen 5 battle's party balls' bar and ability bar). Default: none.
+ void SIM_SetWidescreenObjEdgeExtend(u8 objPriorities);
++// Also asked for every frame: rectangles of the 4:3 picture moved sideways in a wide scene, for a window or a gauge
++// that belongs at the wide screen's edge rather than the 4:3 picture's (Platinum's start menu to the right edge, its
++// save window to the left; BW2's HP gauges a little further out). A rectangle is in the 256x192 screen's pixels
++// (x, y, width, height); what the layers named (bgLayers: main-engine text-mode BG layers drawn in the 4:3 middle,
++// bit n: BGn; objPriorities: OBJ priorities, bit n: priority n) show inside it is drawn dx pixels to the right
++// (negative: left), over the sides where it lands there, and those layers show nothing where it was. Up to
++// SIM_WIDE_SHIFTS_MAX; none (count 0) is the default. Not for layers drawn wide (SIM_SetWidescreenSceneOptions).
++#define SIM_WIDE_SHIFTS_MAX 4
++typedef struct SIM_WideShift {
++  short x;
++  short y;
++  short width;
++  short height;
++  short dx;
++  unsigned char bgLayers;
++  unsigned char objPriorities;
++} SIM_WideShift;
++void SIM_SetWidescreenShifts(const SIM_WideShift *shifts, int count);
+ BOOL SIM_IsWidescreenActive(void);
+ 
+ // The DS's polygon ID rule for translucent polygons: one is not blended over a pixel that another translucent
+--- a/libraries/sim/src/sim_main.cpp
++++ b/libraries/sim/src/sim_main.cpp
+@@ -1017,6 +1017,23 @@
+   sWideObjEdgeRequested = objPriorities & 0x0F;
+ }
+ 
++// Rectangles moved sideways (SIM_SetWidescreenShifts), as asked and as latched for the frame
++static SIM_WideShift sWideShiftsRequested[SIM_WIDE_SHIFTS_MAX];
++static int sWideShiftCountRequested = 0;
++static SIM_WideShift sWideShifts[SIM_WIDE_SHIFTS_MAX];
++static int sWideShiftCount = 0;
++
++extern "C" void SIM_SetWidescreenShifts(const SIM_WideShift *shifts, int count) {
++  if (shifts == nullptr || count < 0) {
++    count = 0;
++  }
++  count = count > SIM_WIDE_SHIFTS_MAX ? SIM_WIDE_SHIFTS_MAX : count;
++  for (int i = 0; i < count; i++) {
++    sWideShiftsRequested[i] = shifts[i];
++  }
++  sWideShiftCountRequested = count;
++}
++
+ extern "C" void SIM_SetWidescreenStampImage(const unsigned char *rgb, int width, int height) {
+   G2SIM_SetWideStampImage(rgb, width, height);
+ }
+@@ -1801,6 +1818,25 @@
+                      sWideStripeColumn);
+   glProgramUniform1i(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideObjEdgeMask"),
+                      wideHere ? sWideObjEdge : 0);
++  {
++    // The rectangles moved sideways: (x0, y0, x1, y1) in DS pixels, then (dx, BG layers, OBJ priorities, 0)
++    GLint rects[SIM_WIDE_SHIFTS_MAX * 4] = {};
++    GLint infos[SIM_WIDE_SHIFTS_MAX * 4] = {};
++    const int count = wideHere ? sWideShiftCount : 0;
++    for (int i = 0; i < count; i++) {
++      const SIM_WideShift &shift = sWideShifts[i];
++      rects[i * 4 + 0] = shift.x;
++      rects[i * 4 + 1] = shift.y;
++      rects[i * 4 + 2] = shift.x + shift.width;
++      rects[i * 4 + 3] = shift.y + shift.height;
++      infos[i * 4 + 0] = shift.dx;
++      infos[i * 4 + 1] = shift.bgLayers & 0x0F;
++      infos[i * 4 + 2] = shift.objPriorities & 0x0F;
++    }
++    glProgramUniform1i(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideShiftCount"), count);
++    glProgramUniform4iv(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideShiftRect"), SIM_WIDE_SHIFTS_MAX, rects);
++    glProgramUniform4iv(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideShiftInfo"), SIM_WIDE_SHIFTS_MAX, infos);
++  }
+   glProgramUniform1f(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideBgScaleS"),
+                      (float)sWide3dWidth / 512.0f);
+ 
+@@ -4717,6 +4753,10 @@
+     sWideStripeBgs = (wide || wideSub) ? sWideStripeRequested : 0;
+     sWideStripeColumn = sWideStripeColumnRequested;
+     sWideObjEdge = (wide || wideSub) ? sWideObjEdgeRequested : 0;
++    sWideShiftCount = (wide || wideSub) ? sWideShiftCountRequested : 0;
++    for (int i = 0; i < sWideShiftCount; i++) {
++      sWideShifts[i] = sWideShiftsRequested[i];
++    }
+   }
+ 
+   // Setup 3D Viewport
+--- a/libraries/sim/src/shaders/g2_fragment.glsl
++++ b/libraries/sim/src/shaders/g2_fragment.glsl
+@@ -37,6 +37,44 @@
+ uniform float wideStripeColumn;
+ // OBJ priorities (bit n: priority n) whose dark edge pixels continue across the sides
+ uniform int wideObjEdgeMask;
++// Rectangles of the 4:3 picture moved sideways (SIM_SetWidescreenShifts): (x0, y0, x1, y1) in DS pixels, and (dx, BG
++// layers, OBJ priorities, 0)
++uniform int wideShiftCount;
++uniform ivec4 wideShiftRect[4];
++uniform ivec4 wideShiftInfo[4];
++
++// Where a layer (bit: BGn at n, OBJ priority n at 4 + n) is fetched for this pixel when rectangles are moved: 1 and
++// the coordinate of the picture moved here, 2 where its own picture moved away (nothing), 0 as usual
++int WideShift(int layerBit, vec2 c, out vec2 moved)
++{
++    moved = c;
++    float x = c.s * 256.0;
++    float y = (1.0 - c.t) * 384.0; // the top screen's rows, stored bottom up
++    int result = 0;
++    for (int i = 0; i < wideShiftCount; i++) {
++        ivec4 r = wideShiftRect[i];
++        ivec4 info = wideShiftInfo[i];
++        if (((info.y | (info.z << 4)) & layerBit) == 0 || y < float(r.y) || y >= float(r.w)) {
++            continue;
++        }
++        float from = x - float(info.x);
++        if (from >= float(r.x) && from < float(r.z)) {
++            moved = vec2(from / 256.0, c.t);
++            return 1;
++        }
++        if (x >= float(r.x) && x < float(r.z)) {
++            result = 2;
++        }
++    }
++    return result;
++}
++
++vec4 WideShiftFetch(sampler2D layer, int layerBit, vec2 c, vec4 usual)
++{
++    vec2 moved;
++    int where = WideShift(layerBit, c, moved);
++    return where == 1 ? texture(layer, moved) : (where == 2 ? vec4(0.0) : usual);
++}
+ 
+ smooth in vec2 fragTexCoord;
+ //uniform float inAlpha;
+@@ -107,6 +145,25 @@
+     for(int i=0; i<4; i++) {
+         int bgNum = bgOrder[i];
+         int curPrio = bgPriorities[bgNum];
++        // The rectangles moved sideways, once, before anything is drawn
++        if (i == 0 && wideShiftCount > 0) {
++            if (bg0as3d == 0 && (wideBgMask & 1) == 0) {
++                bgc[0] = WideShiftFetch(bgTexture[0], 1, c2d, bgc[0]);
++            }
++            if ((wideBgMask & 2) == 0) {
++                bgc[1] = WideShiftFetch(bgTexture[1], 2, c2d, bgc[1]);
++            }
++            if ((wideBgMask & 4) == 0) {
++                bgc[2] = WideShiftFetch(bgTexture[2], 4, c2d, bgc[2]);
++            }
++            if ((wideBgMask & 8) == 0) {
++                bgc[3] = WideShiftFetch(bgTexture[3], 8, c2d, bgc[3]);
++            }
++            objc[0] = WideShiftFetch(objTexture[0], 16, c2d, objc[0]);
++            objc[1] = WideShiftFetch(objTexture[1], 32, c2d, objc[1]);
++            objc[2] = WideShiftFetch(objTexture[2], 64, c2d, objc[2]);
++            objc[3] = WideShiftFetch(objTexture[3], 128, c2d, objc[3]);
++        }
+         // Draw the OBJs that are at or below the current BG priority
+         for(int j=3-oamsDrawn; j>curPrio; j--) {
+             if(objc[j].a > 0.1) {

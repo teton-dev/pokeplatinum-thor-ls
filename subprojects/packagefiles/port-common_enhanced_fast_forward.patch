@@ -1,0 +1,44 @@
+--- a/src/enhanced_scene.c
++++ b/src/enhanced_scene.c
+@@ -136,7 +136,7 @@
+ // The fog for this frame, with the camera just set (libntr takes the world's up and origin from the same frame's calls)
+ static void SendFog(const float *east)
+ {
+-    if (sFog == NULL || east == NULL || !SIM_GetConfigPtr()->enhancedFog) {
++    if (sFog == NULL || east == NULL || !SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedFog)) {
+         SIM_SetEnhancedFog(NULL);
+         return;
+     }
+@@ -505,10 +505,10 @@
+     sSpriteShear[0] = fromNoon * 0.12f;
+     sSpriteShear[1] = 0.24f + 0.03f * away;
+     SIM_SetEnhancedSun(sSpriteShear[0], sSpriteShear[1], (u8)strength);
+-    sSunShadowAlpha = SIM_GetConfigPtr()->enhancedShadows ? strength / 255.0f : 0.0f;
+-    sSunShadows = strength >= 30.0f && SIM_GetConfigPtr()->enhancedShadows;
+-    const BOOL wantsLight = SIM_GetConfigPtr()->enhancedHighlights || SIM_GetConfigPtr()->enhancedAtmosphere;
+-    sSunLit = strength >= 30.0f && (SIM_GetConfigPtr()->enhancedShadows || wantsLight);
++    sSunShadowAlpha = SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedShadows) ? strength / 255.0f : 0.0f;
++    sSunShadows = strength >= 30.0f && SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedShadows);
++    const BOOL wantsLight = SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedHighlights) || SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedAtmosphere);
++    sSunLit = strength >= 30.0f && (SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedShadows) || wantsLight);
+     // The sun's light for the highlights: white-warm at noon, orange as it gets low, as strong as the shadows' strength
+     const float low = away / 6.0f > 1.0f ? 1.0f : away / 6.0f;
+     // The air scatters more of a low sun's light: stronger shafts in the morning and evening
+@@ -573,7 +573,7 @@
+ 
+ void EnhancedScene_DrawWaterMask(const EnhancedWaterQuery *query)
+ {
+-    if (!SIM_GetConfigPtr()->enhancedWater || query == NULL) {
++    if (!SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedWater) || query == NULL) {
+         SIM_SetEnhancedWater(0);
+         return;
+     }
+@@ -709,7 +709,7 @@
+     // Lamps: outdoors, by night, with the setting on (their textures are named in the field's render,
+     // EnhancedScene_FieldDrawing, and libntr finds the lamps as the land is drawn)
+     sLampNight = night;
+-    sLampsWanted = field && state->outdoors && night > 0.0f && SIM_GetConfigPtr()->enhancedLamps;
++    sLampsWanted = field && state->outdoors && night > 0.0f && SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedLamps);
+     if (!sLampsWanted) {
+         sLampsSeenCount = 0;
+     }

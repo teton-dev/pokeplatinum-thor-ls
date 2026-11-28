@@ -44,8 +44,6 @@ BOOL Gen5Battle_WantsFrontier(const struct FieldBattleDTO *dto);
 // (overlay104/frscrcmd.c, ov104_02231F74.c)
 void Gen5Battle_SetFrontierUnrecorded(BOOL unrecorded);
 BOOL Gen5Battle_FrontierUnrecorded(void);
-// Of those, the evolution scene (its backdrop, BG3, is a gradient: widescreen mirrors it across the sides)
-BOOL Gen5Battle_EvolutionShown(void);
 
 #ifdef __cplusplus
 }

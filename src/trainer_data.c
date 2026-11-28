@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "port/nuzlocke_mode.h"
+#include "port/training_rules_game.h"
 #endif
 
 static void TrainerData_BuildParty(FieldBattleDTO *dto, int battler, enum HeapID heapID);
@@ -210,6 +211,9 @@ static void TrainerData_BuildParty(FieldBattleDTO *dto, int battler, enum HeapID
     mon = Pokemon_New(heapID);
 
     Trainer_LoadParty(dto->trainerIDs[battler], buf);
+#ifdef SDK_PORT
+    TrainingRules_BeginTrainerParty(); // its IVs and EVs are set below, by its class
+#endif
 
     // determine which magic gender-specific modifier to use for the RNG function
     genderMod = TrainerClass_Gender(dto->trainer[battler].header.trainerType) == GENDER_FEMALE
@@ -330,6 +334,11 @@ static void TrainerData_BuildParty(FieldBattleDTO *dto, int battler, enum HeapID
     }
     }
 
+#ifdef SDK_PORT
+    // No EVs and Fixed IVs (port/training_rules.h), over the trainer data's (a ROM hack's too): a Gym Leader's, the
+    // Elite Four's and the Champion's by class with Adaptive IVs; the Gear's preview builds the party the same way
+    TrainingRules_ApplyToTrainerParty(dto->parties[battler], dto->trainer[battler].header.trainerType);
+#endif
     Heap_Free(buf);
     Heap_Free(mon);
     LCRNG_SetSeed(oldSeed);

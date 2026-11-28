@@ -1,4 +1,7 @@
 #include "tv_segment.h"
+#ifdef SDK_PORT
+#include "port/text_case.h"
+#endif
 
 #include <nitro.h>
 
@@ -484,6 +487,10 @@ static void sub_0206CE08(enum HeapID heapID, u16 *param1, Pokemon *mon)
     Pokemon_GetValue(mon, MON_DATA_NICKNAME_STRING, string);
     String_ToChars(string, param1, TEMPLATE_NAME_SIZE);
     String_Free(string);
+#ifdef SDK_PORT
+    // Pokémon names in normal case: saved as the vanilla game saves it
+    TextCase_StoreNickname(Pokemon_GetValue(mon, MON_DATA_SPECIES, NULL), param1, TEMPLATE_NAME_SIZE);
+#endif
 }
 
 static void TVSegment_CopyPokemonValues(Pokemon *mon, u16 *species, u8 *gender, u8 *language, u8 *metGame)

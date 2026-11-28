@@ -5,6 +5,7 @@
 #include <simulator/config/ini.h>
 
 #include "port/sim_config_prj.h"
+#include "port/training_rules.h"
 
 #include <simulator/sim.h>
 
@@ -35,6 +36,9 @@ static int IniHandler(void* user, const char* section, const char* name,
     }
     if(MATCH("General", "InstantText")) {
         config->instantText = StringToBool(value);
+    }
+    if(MATCH("General", "PokemonNamesNormalCase")) {
+        config->pokemonNamesNormalCase = StringToBool(value);
     }
     if(MATCH("General", "InstantBars")) {
         config->instantBars = StringToBool(value);
@@ -67,7 +71,17 @@ static int IniHandler(void* user, const char* section, const char* name,
         config->expShareAll = StringToBool(value);
     }
     if(MATCH("General", "HardLevelCap")) {
-        config->hardLevelCap = StringToBool(value);
+        // Before 2026-11-27 the cap was a toggle (the next boss's strongest Pokemon): now LevelCap's Standard
+        if (StringToBool(value)) {
+            config->levelCap = PORT_LEVEL_CAP_STANDARD;
+        }
+    }
+    if (MATCH("General", "LevelCap")) {
+        const int cap = atoi(value);
+        config->levelCap = cap >= 0 && cap < PORT_LEVEL_CAP_COUNT ? cap : PORT_LEVEL_CAP_OFF;
+    }
+    if (MATCH("General", "LessGrinding")) {
+        config->lessGrinding = StringToBool(value);
     }
     if(MATCH("General", "ClockOffsetMinutes")) {
         config->clockOffsetMinutes = atoi(value);
@@ -192,9 +206,11 @@ void SIM_Config_prj_LoadDefaults(SIM_Config_prj_type * aConfig)
   aConfig->drawEveryFrame = FALSE;
   aConfig->instantText = FALSE;
   aConfig->instantBars = FALSE;
+  aConfig->pokemonNamesNormalCase = FALSE;
   aConfig->hmFree = TRUE;
   aConfig->hmNoBadges = FALSE;
-  aConfig->hardLevelCap = FALSE;
+  aConfig->levelCap = PORT_LEVEL_CAP_OFF;
+  aConfig->lessGrinding = FALSE;
   aConfig->repelPrompt = TRUE;
   aConfig->followerPokemon = FALSE;
   aConfig->infiniteTMs = FALSE;
@@ -258,9 +274,11 @@ void SIM_Config_prj_SaveConfigFile(SIM_Config_prj_type * aConfig)
     fprintf(configFile, "DrawEveryFrame=%s\n", BoolToString(aConfig->drawEveryFrame));
     fprintf(configFile, "InstantText=%s\n", BoolToString(aConfig->instantText));
     fprintf(configFile, "InstantBars=%s\n", BoolToString(aConfig->instantBars));
+    fprintf(configFile, "PokemonNamesNormalCase=%s\n", BoolToString(aConfig->pokemonNamesNormalCase));
     fprintf(configFile, "HmFreeFieldMoves=%s\n", BoolToString(aConfig->hmFree));
     fprintf(configFile, "HmNoBadges=%s\n", BoolToString(aConfig->hmNoBadges));
-    fprintf(configFile, "HardLevelCap=%s\n", BoolToString(aConfig->hardLevelCap));
+    fprintf(configFile, "LevelCap=%d\n", aConfig->levelCap);
+    fprintf(configFile, "LessGrinding=%s\n", BoolToString(aConfig->lessGrinding));
     fprintf(configFile, "RepelPrompt=%s\n", BoolToString(aConfig->repelPrompt));
     fprintf(configFile, "FollowerPokemon=%s\n", BoolToString(aConfig->followerPokemon));
     fprintf(configFile, "InfiniteTMs=%s\n", BoolToString(aConfig->infiniteTMs));

@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-// TRUE when the setting is on and the item is a TM (not an HM)
+// TRUE when the item is a TM (not an HM) and the setting is on, or Gen 5 screens are (gen5/game/gen5_screens.h)
 BOOL InfiniteTM_Applies(u16 item);
 
 #ifdef __cplusplus

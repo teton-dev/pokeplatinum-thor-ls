@@ -1,0 +1,49 @@
+# Pokémon names in normal case (Settings > Gameplay; port-common text_case.c): the start menu, the Pokédex and an
+# entry, the party, a summary and a wild battle in Platinum's engine, with Mr. Mime and Farfetch'd given. Run it with
+# the option on and off (the check is the shots, and the log's "name saved ... shown ..." lines: saved names are the
+# cart's capitals either way, shown ones follow the option; a given Pokémon has no nickname). From turtwig:
+#   tools\windows\test.ps1 -Script tests/scripts/name_case.txt -From turtwig [-ConfigPrj 'PokemonNamesNormalCase=true']
+mash A until free
+dex
+give 122 5
+give 83 5
+party
+wait 30
+press X
+wait 30
+stillshot startmenu
+press A
+wait 150
+stillshot dex
+press A
+wait 90
+stillshot dex-entry
+mash B until free timeout 3000
+press X
+wait 30
+press DOWN
+press A
+wait 90
+stillshot party
+press A
+wait 30
+press A
+wait 90
+stillshot summary
+mash B until free timeout 3000
+jump 342 114 854
+until free timeout 3000
+wait 30
+wild 399 5
+until battle
+wait 200
+stillshot battle-intro
+mash A until command timeout 1200
+wait 30
+stillshot battle-command
+touch 128 178
+wait 60
+stillshot battle-run
+mash B touch 128 178 until free timeout 3000
+party
+exit 0

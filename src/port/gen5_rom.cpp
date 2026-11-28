@@ -57,9 +57,16 @@ void SetStatus(const std::string &text)
     sStatus = text;
 }
 
+// Shared by both engines of SinjohDS, so Black 2 is added once. An import made before that stays where it is
 std::string Dir()
 {
-    return SIM_SettingsPath("gen5");
+    const std::string own = SIM_SettingsPath("gen5");
+    const std::string shared = SIM_SharedPath("gen5");
+    std::error_code ec;
+    if (shared != own && !fs::exists(shared + "/rom.txt", ec) && fs::exists(own + "/rom.txt", ec)) {
+        return own;
+    }
+    return shared;
 }
 
 std::string TempDir()
@@ -233,6 +240,16 @@ extern "C" void Gen5Rom_Import(const char *path, BOOL deleteAfter)
     sThreadDone = false;
     SetStatus("Opening the ROM...");
     std::thread(ImportThread, std::string(path), deleteAfter != FALSE).detach();
+}
+
+extern "C" void Gen5Rom_ImportPending(void)
+{
+    // SinjohDS's setup screen copies the chosen ROM here; the import removes it
+    const std::string pending = SIM_SharedPath("setup-bw2.nds");
+    std::error_code ec;
+    if (fs::exists(pending, ec)) {
+        Gen5Rom_Import(pending.c_str(), TRUE);
+    }
 }
 
 extern "C" void Gen5Rom_Update(void)

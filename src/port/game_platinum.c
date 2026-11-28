@@ -18,9 +18,11 @@
 #include "field/field_system.h"
 #include "overlay005/save_info_window.h"
 #include "port/debug_field.h"
+#include "port/following_hack.h"
 #include "port/gear_data.h"
 #include "port/rom_patches.h"
 #include "port/sim_config_prj.h"
+#include "port/training_rules.h"
 #include "savedata/save_table.h"
 
 #include "charcode_convert.h"
@@ -29,6 +31,7 @@
 #include "location.h"
 #include "map_header.h"
 #include "map_object.h"
+#include "message.h"
 #include "party.h"
 #include "pc_boxes.h"
 #include "play_time.h"
@@ -110,7 +113,7 @@ BOOL PortGame_Config_GetGear(PortGearConfig *out)
     out->enabled = config->gearEnabled;
     out->discovery = config->gearDiscovery;
     out->battleControls = config->gearBattleControls;
-    out->hardLevelCap = config->hardLevelCap;
+    out->hardLevelCap = config->levelCap != PORT_LEVEL_CAP_OFF; // the Gear's "Enforced" line
     return TRUE;
 }
 
@@ -403,4 +406,63 @@ BOOL PortGame_Battle_Lost(int resultMask)
 BOOL PortGame_Battle_IsWild(u32 battleType)
 {
     return (battleType & (BATTLE_TYPE_TRAINER | BATTLE_TYPE_LINK | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_PAL_PARK | BATTLE_TYPE_CATCH_TUTORIAL)) == 0;
+}
+
+// --- Pokémon names in normal case (port/text_case.h) ---------------------------------------------------------------
+
+BOOL PortGame_TextCase_Enabled(void)
+{
+    const SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
+    return config != NULL && config->pokemonNamesNormalCase;
+}
+
+// The unmodified US Platinum: game code CPUE (header.bin in the cart's folder; a desktop build's own output has none and
+// is the decompilation's US game) and none of the hacks rom_patches.c / following_hack.c recognise
+BOOL PortGame_TextCase_CartIsVanilla(void)
+{
+    const RomPatchesInfo *info = RomPatches_Info();
+    if (info->modified || info->renegadePlatinum || FollowingHack_IsActive()) {
+        return FALSE;
+    }
+    char code[4];
+    FILE *header = fopen("header.bin", "rb");
+    if (header == NULL) {
+        return TRUE;
+    }
+    const BOOL read = fseek(header, 0x0C, SEEK_SET) == 0 && fread(code, 1, sizeof(code), header) == sizeof(code);
+    fclose(header);
+    return read && memcmp(code, "CPUE", sizeof(code)) == 0;
+}
+
+int PortGame_TextCase_SpeciesCount(void)
+{
+    return (int)MessageBank_NARCEntryCount(NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_SPECIES_NAME);
+}
+
+BOOL PortGame_TextCase_ReadSpeciesNames(void (*add)(void *context, int species, const u16 *name, int len), void *context)
+{
+    MessageLoader *loader = MessageLoader_Init(MSG_LOADER_PRELOAD_ENTIRE_BANK, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_SPECIES_NAME, HEAP_ID_SYSTEM);
+    if (loader == NULL) {
+        return FALSE;
+    }
+    const u32 count = MessageLoader_MessageCount(loader);
+    for (u32 species = 0; species < count; species++) {
+        // The u16 read is the raw one. Only called for the vanilla cart (CartIsVanilla), whose names are short; the
+        // buffer is still far longer than any name
+        charcode_t name[64];
+        MessageLoader_Get(loader, species, name);
+        name[NELEMS(name) - 1] = CHAR_EOS;
+        int len = 0;
+        while (name[len] != CHAR_EOS) {
+            len++;
+        }
+        add(context, (int)species, name, len);
+    }
+    MessageLoader_Free(loader);
+    return TRUE;
+}
+
+int PortGame_TextCase_EggSpecies(void)
+{
+    return SPECIES_EGG;
 }

@@ -70,5 +70,9 @@ typedef struct EvolutionData {
 EvolutionData *Evolution_Begin(Party *party, Pokemon *mon, int targetSpecies, Options *options, int showContest, Pokedex *pokedex, Bag *bag, GameRecords *records, Poketch *poketch, int method, int flags, enum HeapID heapID);
 BOOL Evolution_IsDone(EvolutionData *evolutionData);
 void Evolution_Free(EvolutionData *evolutionData);
+#ifdef SDK_PORT
+// An evolution scene is up (after a battle in either engine, after a trade): for widescreen
+BOOL Evolution_PortShown(void);
+#endif
 
 #endif // POKEPLATINUM_EVOLUTION_H

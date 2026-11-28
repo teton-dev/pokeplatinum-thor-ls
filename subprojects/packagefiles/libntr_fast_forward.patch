@@ -1,0 +1,286 @@
+--- a/include/simulator/sim.h
++++ b/include/simulator/sim.h
+@@ -325,8 +325,17 @@
+ // Fast-forward: the game runs several DS frames per frame shown (FastForwardSpeed times
+ // the normal speed, or as fast as it goes). On while its button is held, or switched on
+ // and off by it (FastForwardToggle), or by the game (SIM_SetFastForward, e.g. a button
+-// in its own UI).
++// in its own UI). While it runs, a frame is shown about 60 times a second, and less often, down to 20, while the game
++// falls short of its fast-forward speed (the frames not shown skip the 2D composition and the window's swap).
+ BOOL SIM_IsFastForwarding(void);
++// Enhanced graphics are left out while fast-forward runs (SIM_IsFastForwarding; not the battle speed or test mode):
++// every effect of Settings > Display's enhanced graphics (time-of-day light, shadows, highlights, water, atmosphere,
++// glow, fog, forest sunlight, lamps) is off, so a weaker device runs the game faster. The widescreen, the 3D's
++// resolution, the colour balance and the DS's own outlines stay. Latched once a frame, after that frame's passes and
++// before the game runs the next one, so the game's side and libntr's agree on each frame; the effects come back with
++// the first frame after fast-forward ends. SIM_EnhancedOn: an enhanced-graphics setting's value as the effects should
++// read it (0 while suspended); the settings themselves are never changed.
++u8 SIM_EnhancedOn(u8 setting);
+ // Battle speed (Settings > Controls > Battle speed: 1.5x, 2x, 3x or 4x, or off): while the game says a battle is
+ // running (SIM_SetBattleActive), the game runs at that speed, whether or not fast-forward is on, and it replaces
+ // fast-forward's speed. SIM_BattleSpeedTenths is the speed in effect now, in tenths (0: none).
+--- a/libraries/sim/src/g3_handler.cpp
++++ b/libraries/sim/src/g3_handler.cpp
+@@ -1692,7 +1692,7 @@
+     // Read when each sprite's polygon is submitted (its shadow quad keeps its own), so nothing need be flushed
+     s_lampShearX = shearX;
+     s_lampShearY = shearY;
+-    s_lampShadowAlpha = SIM_GetConfigPtr()->enhancedLamps && alpha > 0.0f ? (alpha < 1.0f ? alpha : 1.0f) : 0.0f;
++    s_lampShadowAlpha = SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedLamps) && alpha > 0.0f ? (alpha < 1.0f ? alpha : 1.0f) : 0.0f;
+ }
+ 
+ extern "C" void SIM_SetSpriteShadow(BOOL casts)
+@@ -1855,7 +1855,7 @@
+     s_sunShearX = shearX;
+     s_sunShearY = shearY;
+     s_sunStrength = strength;
+-    s_G3ShadowAlpha = SIM_GetConfigPtr()->enhancedShadows ? (float)strength / 255.0f : 0.0f;
++    s_G3ShadowAlpha = SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedShadows) ? (float)strength / 255.0f : 0.0f;
+ }
+ 
+ // The sprites' shadows' sideways lean now (NDC x per NDC y of height), for the water's mirror to lean the same way: only
+@@ -1964,7 +1964,7 @@
+     // A caster for the sun shadow map: an opaque polygon of the land and buildings (the bracket SIM_SetHideBuiltInShadows
+     // marks, with the shadows shown), not a sprite, not the water mask, not see-through, wholly in front of the camera
+     if((s_hideBuiltInShadows || s_landDrawing || s_extraCasters)
+-       && (s_G3ShadowAlpha > 0.0f || SIM_GetConfigPtr()->enhancedWater) && s_spriteDepthBiasTop == 0 && s_polygonTag == 0
++       && (s_G3ShadowAlpha > 0.0f || SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedWater)) && s_spriteDepthBiasTop == 0 && s_polygonTag == 0
+        && !s_SIM_useWBuffer && s_curPolygonAttr.alpha >= 0.99f) {
+         bool front = true;
+         for(int i=0; i < numVerts; i++) {
+@@ -2001,7 +2001,7 @@
+ 
+     // The water's polygons (the mask, SIM_SetPolygonTag) kept whole too, before clipping, for the baked reflections: the
+     // water off the screen (and the shore beyond it) belongs in the bake as much as what is shown
+-    if(s_polygonTag == 1 && SIM_GetConfigPtr()->enhancedWater && !s_SIM_useWBuffer) {
++    if(s_polygonTag == 1 && SIM_EnhancedOn(SIM_GetConfigPtr()->enhancedWater) && !s_SIM_useWBuffer) {
+         bool front = true;
+         for(int i=0; i < numVerts; i++) {
+             front &= clip[i].pos[3] > 0;
+--- a/libraries/sim/src/sim_main.cpp
++++ b/libraries/sim/src/sim_main.cpp
+@@ -263,10 +263,87 @@
+   return ns;
+ }
+ 
++// Fast-forward's frame skipping (sim.h): a frame is shown every sFastForwardShowNs, from FastForwardPresentNs() (about
++// 60 a second) to kFastForwardSlowestShowNs (20 a second). Every quarter second the DS frames run are compared with
++// what FastForwardSpeed asks for: short of 95% of it, frames are shown 5 ms further apart; with an eighth of the time
++// spent waiting for the speed's pace (to spare), 2 ms closer. In between (the speed met, nothing spare) it stays, so
++// it settles instead of swinging. "As fast as it goes" (FastForwardSpeed 0, or the frame rate not capped) has no
++// speed to meet: 20 a second. LIBNTR_FF_SHOW_COST_MS=N (environment, for tests): each frame shown in fast-forward
++// takes N ms longer, as on a device whose drawing is slow.
++constexpr u64 kFastForwardSlowestShowNs = 50000000ull;
++constexpr u64 kFastForwardWindowNs = 250000000ull;
++static u64 sFastForwardShowNs = 0;    // 0: not yet set (fast-forward just started)
++static u64 sFastForwardWindowNs = 0;  // when the quarter second being measured started
++static u64 sFastForwardSleptNs = 0;   // waited for the pace in it (PaceVBlank)
++static u32 sFastForwardVBlanks = 0;   // DS frames run in it
++
++static void FastForwardShowReset() {
++  sFastForwardShowNs = 0;
++  sFastForwardWindowNs = 0;
++  sFastForwardSleptNs = 0;
++  sFastForwardVBlanks = 0;
++}
++
++// Once per DS frame while fast-forward runs (not the battle speed alone): the spacing of the frames shown
++static u64 FastForwardShowNs() {
++  const u64 fastest = FastForwardPresentNs();
++  if (SIM_BattleSpeedTenths() > 0 || !(sFastForwardHeld || sFastForwardOn)) {
++    return fastest; // the battle speed shows every frame of its speed
++  }
++  if (sFastForwardShowNs < fastest) {
++    sFastForwardShowNs = fastest;
++  }
++  const u64 now = SIM_NowNs();
++  if (sFastForwardWindowNs == 0) {
++    sFastForwardWindowNs = now;
++    sFastForwardSleptNs = 0;
++    sFastForwardVBlanks = 0;
++    return sFastForwardShowNs;
++  }
++  sFastForwardVBlanks++;
++  const u64 elapsed = now - sFastForwardWindowNs;
++  if (elapsed >= kFastForwardWindowNs) {
++    const u32 speed = s_SIM_config.fastForwardSpeed;
++    const bool paced = speed > 0 && s_SIM_config.capFrameRate;
++    // DS frames the speed asks for in the window, times 100, against those run times 95
++    const bool behind = !paced || (u64)sFastForwardVBlanks * 100ull * 16666667ull < elapsed * (u64)speed * 95ull;
++    const bool spare = paced && sFastForwardSleptNs > elapsed / 8;
++    const u64 before = sFastForwardShowNs;
++    if (behind) {
++      sFastForwardShowNs = sFastForwardShowNs + 5000000ull < kFastForwardSlowestShowNs ? sFastForwardShowNs + 5000000ull
++                                                                                        : kFastForwardSlowestShowNs;
++    } else if (spare) {
++      sFastForwardShowNs = sFastForwardShowNs > fastest + 2000000ull ? sFastForwardShowNs - 2000000ull : fastest;
++    }
++    if (sFastForwardShowNs != before && (sFastForwardShowNs == fastest || sFastForwardShowNs == kFastForwardSlowestShowNs)) {
++      printf("fast-forward: a frame shown every %d ms (%u DS frames in %d ms)\n", (int)(sFastForwardShowNs / 1000000ull),
++             sFastForwardVBlanks, (int)(elapsed / 1000000ull));
++      fflush(stdout);
++    }
++    sFastForwardWindowNs = now;
++    sFastForwardSleptNs = 0;
++    sFastForwardVBlanks = 0;
++  }
++  return sFastForwardShowNs;
++}
++
++static u64 FastForwardShowCostNs() {
++  static const char *sEnv = getenv("LIBNTR_FF_SHOW_COST_MS");
++  static const u64 sNs = sEnv != nullptr ? (u64)atoi(sEnv) * 1000000ull : 0;
++  return sNs;
++}
++
+ extern "C" BOOL SIM_IsFastForwarding(void) {
+   return (sFastForwardHeld || sFastForwardOn) ? TRUE : FALSE;
+ }
+ 
++// Enhanced graphics left out while fast-forward runs (sim.h): set at the end of SIM_Render, for the frame that follows
++static bool sEnhancedSuspended = false;
++
++extern "C" u8 SIM_EnhancedOn(u8 setting) {
++  return sEnhancedSuspended ? 0 : setting;
++}
++
+ static bool sBattleActive = false;
+ 
+ extern "C" void SIM_SetBattleActive(BOOL active) {
+@@ -319,6 +396,7 @@
+   }
+   sNextVBlankNs += period;
+   if (sNextVBlankNs > now) {
++    sFastForwardSleptNs += sNextVBlankNs - now; // (time to spare, for FastForwardShowNs)
+     PreciseSleepNs(sNextVBlankNs - now);
+   }
+ }
+@@ -2538,7 +2616,7 @@
+   static const bool sMarch = getenv("SIM_SUNSHADOW_METHOD") != nullptr && strcmp(getenv("SIM_SUNSHADOW_METHOD"), "march") == 0;
+   const bool drawn = sSunFrameDrawn;
+   const bool cameraSet = sSunFrameCamera;
+-  if (!drawn || !cameraSet || !s_SIM_config.enhancedShadows || s_G3ShadowAlpha <= 0.0f || sSamples != 0 ||
++  if (!drawn || !cameraSet || !SIM_EnhancedOn(s_SIM_config.enhancedShadows) || s_G3ShadowAlpha <= 0.0f || sSamples != 0 ||
+       s_SIM_useWBuffer || sG3Viewport[2] <= 0 || sG3Viewport[3] <= 0) {
+     return;
+   }
+@@ -2807,7 +2885,7 @@
+ // Enhanced graphics' sun highlights: see g3_highlight_fragment.glsl. At the DS's resolution the light on each pixel, then
+ // at full resolution an addition of it; not with anti-aliasing (no attributes), in a W-buffer scene, or with no sun.
+ static bool HighlightsWillRun() {
+-  return sSunFrameDrawn && sSunFrameCamera && s_SIM_config.enhancedHighlights && sSamples == 0 && !s_SIM_useWBuffer &&
++  return sSunFrameDrawn && sSunFrameCamera && SIM_EnhancedOn(s_SIM_config.enhancedHighlights) && sSamples == 0 && !s_SIM_useWBuffer &&
+          sG3Viewport[2] > 0 && sG3Viewport[3] > 0 && (sSunLight[0] + sSunLight[1] + sSunLight[2]) > 0.0f;
+ }
+ 
+@@ -3255,7 +3333,7 @@
+ }
+ 
+ extern "C" BOOL SIM_EnhancedWaterBaked(void) {
+-  return s_SIM_config.enhancedWater && BakedWater() ? TRUE : FALSE;
++  return SIM_EnhancedOn(s_SIM_config.enhancedWater) && BakedWater() ? TRUE : FALSE;
+ }
+ 
+ static void G3EnhancedWater() {
+@@ -3263,7 +3341,7 @@
+   const u32 drawSerial = G3SIM_DrawSerial();
+   const bool drawn = drawSerial != sLastDrawSerial;
+   sLastDrawSerial = drawSerial;
+-  if (!drawn || !s_SIM_config.enhancedWater || sEnhancedWaterStrength == 0 || sSamples != 0 || sG3Viewport[2] <= 0 ||
++  if (!drawn || !SIM_EnhancedOn(s_SIM_config.enhancedWater) || sEnhancedWaterStrength == 0 || sSamples != 0 || sG3Viewport[2] <= 0 ||
+       sG3Viewport[3] <= 0 || G3SIM_MaskVertCount() == 0) {
+     G3SIM_ClearMask();
+     return;
+@@ -3737,7 +3815,7 @@
+   sLastDrawSerial = drawSerial;
+   const bool neutral = sEnhancedTint[0] == 255 && sEnhancedTint[1] == 255 && sEnhancedTint[2] == 255 &&
+                        sEnhancedVignette == 0;
+-  if (!drawn || neutral || !s_SIM_config.enhancedGrading || sG3Viewport[2] <= 0 || sG3Viewport[3] <= 0) {
++  if (!drawn || neutral || !SIM_EnhancedOn(s_SIM_config.enhancedGrading) || sG3Viewport[2] <= 0 || sG3Viewport[3] <= 0) {
+     return;
+   }
+   static GLint sLocTint = -2, sLocVignette, sLocRect;
+@@ -3908,12 +3986,12 @@
+ // reflection isn't hazed twice), before the grade; once per frame drawn; not with anti-aliasing (no attributes) or in a
+ // W-buffer scene.
+ static void G3EnhancedAtmosphere() {
+-  const bool air = s_SIM_config.enhancedAtmosphere != 0;
++  const bool air = SIM_EnhancedOn(s_SIM_config.enhancedAtmosphere) != 0;
+   const bool haze = air && sAtmosphere[4] > 0.001f;
+   const bool shafts = air && sSunFrameCamera && sAtmosphere[0] > 0.001f &&
+                       (sSunLight[0] + sSunLight[1] + sSunLight[2]) > 0.0f;
+-  const bool fog = s_SIM_config.enhancedFog && sFogSet && sEnhancedCameraSet && sWorldOriginSet;
+-  const bool patches = s_SIM_config.enhancedSunPatches && sSunPatchesSet && sEnhancedCameraSet && sWorldOriginSet;
++  const bool fog = SIM_EnhancedOn(s_SIM_config.enhancedFog) && sFogSet && sEnhancedCameraSet && sWorldOriginSet;
++  const bool patches = SIM_EnhancedOn(s_SIM_config.enhancedSunPatches) && sSunPatchesSet && sEnhancedCameraSet && sWorldOriginSet;
+   if (!sSunFrameDrawn || (!haze && !shafts && !fog && !patches) || sSamples != 0 || s_SIM_useWBuffer ||
+       sG3Viewport[2] <= 0 || sG3Viewport[3] <= 0) {
+     return;
+@@ -4068,7 +4146,7 @@
+ // not the whole frame per lamp. After the grade (the lamps' light isn't tinted by the night's colour), before the glow (so a
+ // lit wall by a lamp may glow); once per frame drawn; not with anti-aliasing (no attributes) or in a W-buffer scene.
+ static void G3EnhancedLamps() {
+-  if (!sSunFrameDrawn || !s_SIM_config.enhancedLamps || !sEnhancedCameraSet || sSamples != 0 || s_SIM_useWBuffer ||
++  if (!sSunFrameDrawn || !SIM_EnhancedOn(s_SIM_config.enhancedLamps) || !sEnhancedCameraSet || sSamples != 0 || s_SIM_useWBuffer ||
+       sG3Viewport[2] <= 0 || sG3Viewport[3] <= 0) {
+     return;
+   }
+@@ -4179,7 +4257,7 @@
+ // pixel, its bright parts picked out and blurred there, and the glow enlarged and added at full resolution. The last pass of
+ // a frame; once per frame drawn; not with anti-aliasing (the frame is multisampled).
+ static void G3EnhancedBloom() {
+-  if (!sSunFrameDrawn || !s_SIM_config.enhancedBloom || sBloom[1] <= 0.001f || sSamples != 0 || sG3Viewport[2] <= 0 ||
++  if (!sSunFrameDrawn || !SIM_EnhancedOn(s_SIM_config.enhancedBloom) || sBloom[1] <= 0.001f || sSamples != 0 || sG3Viewport[2] <= 0 ||
+       sG3Viewport[3] <= 0) {
+     return;
+   }
+@@ -4375,6 +4453,7 @@
+       SDL_GL_SetSwapInterval(fastForward ? 0 : s_SIM_config.vsyncInterval);
+ #endif
+       sNextVBlankNs = 0;
++      FastForwardShowReset();
+ #ifdef SDK_BUILD_ANDROID
+       if (!fastForward) {
+         sDrainPresents = 2;
+@@ -4393,8 +4472,8 @@
+       if (presentNs == 0 || SIM_NowNs() - sLastPresentNs < presentNs) {
+         present = false;
+       }
+-    } else if (fastForward && SIM_NowNs() - sLastPresentNs < FastForwardPresentNs()) {
+-      present = false; // about 60 frames a second shown, whatever the speed (the battle speed shows every frame of 1.5x)
++    } else if (fastForward && SIM_NowNs() - sLastPresentNs < FastForwardShowNs()) {
++      present = false; // 60 to 20 frames a second shown, whatever the speed (the battle speed shows every frame of 1.5x)
+     }
+     if (SIM_TestShotPending() && !(sSkipNextFrame && !paused)) {
+       present = true; // a test script's shot is of this frame (sim_test_shot.cpp)
+@@ -5057,6 +5136,9 @@
+     u64 beforeSwapNs = SIM_NowNs();
+     if (present) {
+       SIM_Smooth(&sTimings.capWaitMs, beforeSwapNs - sBeforeWaitNs);
++      if (fastForward && !testMode && FastForwardShowCostNs() > 0) {
++        PreciseSleepNs(FastForwardShowCostNs());
++      }
+ 
+       SIM_TestShotCapture(window);
+       SIM_Display_KeepMainAsync();
+@@ -5129,6 +5211,20 @@
+ 
+     SIM_GameLock_Reacquire();
+   } while (SIM::GUI::IsGameLogicPaused());
++
++  // Enhanced graphics while fast-forward runs (sim.h): decided here, after this frame's passes and its input, for the
++  // game's next frame and its passes alike. Coming back, the baked water is made again (the scene may have moved on)
++  {
++    const bool suspend = SIM_IsFastForwarding() != FALSE;
++    if (suspend != sEnhancedSuspended) {
++      sEnhancedSuspended = suspend;
++      if (!suspend) {
++        sBakeValid = false;
++      }
++      printf("Enhanced graphics: %s\n", suspend ? "left out for fast-forward" : "back after fast-forward");
++      fflush(stdout);
++    }
++  }
+   // Bind 3D Framebuffer & Renderbuffer
+   glBindFramebuffer(GL_FRAMEBUFFER, g3FrameBuffer);
+   glBindRenderbuffer(GL_RENDERBUFFER, g3RenderBufferId);

@@ -18,9 +18,12 @@
 #include <string>
 
 #include "port/autosave.h"
+#include "port/camera_tilt_angle.h"
+#include "port/gameplay_options.h"
 #include "port/gba_slot.h"
 #ifdef GEN5_BATTLES
 #include "constants/species.h"
+#include "gen5_screens.h"
 #include "port/gen5_battle.h"
 #include "port/gen5_rom.h"
 #endif
@@ -29,6 +32,9 @@
 #include "port/save_slots.h"
 #include "port/save_sync.h"
 #include "port/save_version.h"
+#include "port/settings_text.h"
+#include "port/text_case.h"
+#include "port/training_rules.h"
 #include "port/sim_config_prj.h"
 #include "port/stuck_report.h"
 #include "port/soft_reset.h"
@@ -65,6 +71,59 @@ bool ConfigToggle(const char *label, const char *help, BOOL *value, bool enabled
     return false;
 }
 
+// --- EVs and IVs, per save (port-common's port/training_rules.h; kept in Nuzlocke mode's record) ------------------
+
+int sTrainingWarnNoEVs = -1; // a change waiting for the warning to be accepted (-1: none)
+int sTrainingWarnIVMode = 0;
+
+void RequestTrainingRules(bool noEVs, int ivMode)
+{
+    // Turning an option on (or changing Fixed IVs' value) rewrites the Pokemon the player has: warn first
+    if (PortTraining_LocksIVsEVs(noEVs ? TRUE : FALSE, ivMode)) {
+        sTrainingWarnNoEVs = noEVs ? 1 : 0;
+        sTrainingWarnIVMode = ivMode;
+    } else {
+        TrainingRules_Request(noEVs ? TRUE : FALSE, ivMode);
+    }
+}
+
+void DrawTrainingRules()
+{
+    Section(PORT_SETTINGS_SECTION_EVS_IVS);
+    NuzlockeModeView view;
+    NuzlockeMode_GetView(&view);
+    if (!view.hasSave) {
+        sTrainingWarnNoEVs = -1;
+        Note(PORT_SETTINGS_EVS_IVS_NO_SAVE);
+        return;
+    }
+    if (sTrainingWarnNoEVs >= 0) {
+        Panel(PORT_SETTINGS_EVS_IVS_WARNING_TITLE, PORT_SETTINGS_EVS_IVS_WARNING);
+        const int pressed = ButtonPair(PORT_SETTINGS_EVS_IVS_APPLY, PORT_SETTINGS_EVS_IVS_CANCEL, true);
+        if (pressed == 1) {
+            TrainingRules_Request(sTrainingWarnNoEVs != 0 ? TRUE : FALSE, sTrainingWarnIVMode);
+        }
+        if (pressed != 0) {
+            sTrainingWarnNoEVs = -1;
+        }
+        return;
+    }
+    const bool enabled = view.trainingLocked == FALSE;
+    if (!enabled) {
+        Note(PORT_SETTINGS_EVS_IVS_LOCKED);
+    }
+    bool noEVs = view.noEVs != FALSE;
+    if (Toggle(PORT_SETTINGS_NO_EVS, PORT_SETTINGS_NO_EVS_HELP, &noEVs, enabled)) {
+        RequestTrainingRules(noEVs, view.ivMode);
+    }
+    static const char *const kIVModes[PORT_IV_MODE_COUNT] = { PORT_SETTINGS_FIXED_IVS_OFF, PORT_SETTINGS_FIXED_IVS_0,
+        PORT_SETTINGS_FIXED_IVS_15, PORT_SETTINGS_FIXED_IVS_31, PORT_SETTINGS_FIXED_IVS_ADAPTIVE };
+    int ivMode = view.ivMode < PORT_IV_MODE_COUNT ? view.ivMode : PORT_IV_MODE_OFF;
+    if (Choice(PORT_SETTINGS_FIXED_IVS, PORT_SETTINGS_FIXED_IVS_HELP, &ivMode, kIVModes, PORT_IV_MODE_COUNT, enabled)) {
+        RequestTrainingRules(view.noEVs != FALSE, ivMode);
+    }
+}
+
 // --- Nuzlocke mode (port/nuzlocke_mode.h) ----------------------------------------------------
 
 int sNuzlockeWarnLevel = 0; // a level waiting for the rules to be accepted
@@ -74,18 +133,30 @@ const char *NuzlockeRules(int level)
 {
     switch (level) {
     case NUZLOCKE_SIMPLE:
-        return "Every Pokemon has IVs of 15. Your Pokemon gain no EXP past the next gym leader's strongest Pokemon's "
-               "level. A Pokemon that faints is gone for good: nothing heals it again. No items in battle (only Poke "
-               "Balls), and trainers use none. Caught Pokemon must be nicknamed. Whiting out ends the run: the mode "
-               "turns off and can never be turned on again on this save.";
+        return "All IVs are 15. No EXP past the next gym leader's strongest Pokemon. A fainted Pokemon is gone for "
+               "good. No items in battle but Poke Balls; trainers use none. The battle style is always SET. Catches "
+               "must be nicknamed. Whiting out ends the run for good on this save.";
     case NUZLOCKE_NORMAL:
-        return "Simple's rules, and: once you have Poke Balls, you may catch only the first Pokemon you meet in each "
-               "area (the same species again if it got away), and nothing else there once you've caught it. Shiny "
-               "Pokemon can always be caught.";
+        return "Simple's rules, and: once you have Poke Balls, only the first Pokemon you meet in each area can be "
+               "caught (that species again if it got away), and nothing there after a catch. Shiny Pokemon always can.";
     case NUZLOCKE_HARD:
-        return "Normal's rules, and: if the first Pokemon you meet in an area gets away, the area is failed and "
-               "nothing can be caught there, the level cap is the next gym leader's weakest Pokemon's level, static "
-               "encounters (legendaries among them) count as the area's one, and there is no crit guard.";
+        return "Normal's rules, and: if that first Pokemon gets away, the area is failed. The level cap is the next "
+               "gym leader's weakest Pokemon. Static encounters (legendaries too) count as the area's one. No crit "
+               "guard.";
+    }
+    return "";
+}
+
+// A level in one line, under the Level choice (its "i" has the full rules)
+const char *NuzlockeSummary(int level)
+{
+    switch (level) {
+    case NUZLOCKE_SIMPLE:
+        return "Level cap, no battle items, fainted is gone.";
+    case NUZLOCKE_NORMAL:
+        return "Simple, plus one catch per area.";
+    case NUZLOCKE_HARD:
+        return "Normal, plus failed areas and a stricter cap.";
     }
     return "";
 }
@@ -109,14 +180,14 @@ void DrawNuzlockeMode()
     NuzlockeModeView view;
     NuzlockeMode_GetView(&view);
     if (!view.hasSave) {
-        Note("Load a save (continue or start a game) to set its Nuzlocke mode.");
+        Note("Load or start a game to set this.");
         return;
     }
     if (view.storageError) {
         Status("The Nuzlocke record couldn't be written to the save.", true);
     }
     if (view.dropped) {
-        Note("This save was a Nuzlocke run and left it: it can't be one again.");
+        Note("This save left its Nuzlocke run; it can't restart one.");
         return;
     }
     if (sNuzlockeWarnLevel != 0) {
@@ -135,25 +206,26 @@ void DrawNuzlockeMode()
     static const char *const kLevels[] = { "Off", "Simple", "Normal", "Hard" };
     int level = view.level;
     if (level == NUZLOCKE_OFF) {
-        if (Choice("Nuzlocke mode", "For this save only. Simple, Normal or Hard: the rules show before it turns on.",
+        if (Choice("Nuzlocke mode", "This save only. The rules show before it turns on.",
                 &level, kLevels, NUZLOCKE_LEVEL_COUNT) && level != NUZLOCKE_OFF) {
             sNuzlockeWarnLevel = level;
         }
         return;
     }
     int choice = level - 1;
-    if (Choice("Level", NuzlockeRules(level), &choice, kLevels + 1, NUZLOCKE_LEVEL_COUNT - 1)) {
+    NextInfo(NuzlockeAllRules(level).c_str());
+    if (Choice("Level", NuzlockeSummary(level), &choice, kLevels + 1, NUZLOCKE_LEVEL_COUNT - 1)) {
         NuzlockeMode_RequestLevel(choice + 1);
     }
     bool guard = view.critGuard != FALSE;
-    if (Toggle("Crit guard", "No critical hits, except from moves that always land one. Not with Hard.", &guard,
+    if (Toggle("Crit guard", "No critical hits (except always-crit moves). Not on Hard.", &guard,
             level != NUZLOCKE_HARD)) {
         NuzlockeMode_RequestCritGuard(guard ? TRUE : FALSE);
     }
     const double now = ImGui::GetTime();
     const bool confirming = now < sNuzlockeOffUntil;
     if (Button(confirming ? "Tap again: it can't be turned on again###nuzOff" : "Turn Nuzlocke mode off###nuzOff",
-            "This save stops being a Nuzlocke run, for good.", confirming)) {
+            "Ends this save's Nuzlocke run for good.", confirming)) {
         if (confirming) {
             NuzlockeMode_RequestLevel(NUZLOCKE_OFF);
             sNuzlockeOffUntil = 0.0;
@@ -187,10 +259,9 @@ void DrawReset(Uint64 now)
 {
     const bool allowed = SoftReset_Allowed() != FALSE;
     const bool confirming = allowed && now < sResetConfirmUntil;
-    const char *help = !allowed  ? "Not right now: the game is saving or linked up."
-        : confirming             ? "Anything since your last save is lost."
-                                 : "A soft reset, like L+R+Start+Select: back to the title screen and your last save, "
-                                   "e.g. to reset for a nature. Nothing is saved.";
+    const char *help = !allowed  ? "Not while saving or linked."
+        : confirming             ? "Anything unsaved is lost."
+                                 : "Back to the title and your last save, like L+R+Start+Select. Nothing is saved.";
     if (Button(confirming ? "Tap again to reset###reset" : "Reset to the title screen###reset", help, confirming, allowed)) {
         if (confirming) {
             sResetConfirmUntil = 0;
@@ -225,7 +296,7 @@ void DrawGen5Rom()
     Section("Black 2 or White 2");
     if (game != nullptr) {
         std::string title = std::string("Pokemon ") + game + " (USA)";
-        Card(title.c_str(), "Its battle files are in the app's folder (about 270 MB).", true);
+        Card(title.c_str(), "Battle files kept by the app (about 270 MB).", true);
     }
     if (state == GEN5_ROM_IMPORTING) {
         Status(Gen5Rom_Status());
@@ -237,8 +308,7 @@ void DrawGen5Rom()
     const bool busy = state == GEN5_ROM_IMPORTING || SIM_Files_IsBusy() != FALSE;
     if (game == nullptr
         && Button("Add Black 2 or White 2",
-            "Your own dump of Pokemon Black 2 or White 2 (USA), unpatched: the Gen 5 battles' graphics, sounds and "
-            "data come from it. Its files are extracted once; the ROM isn't kept.",
+            "Your own unpatched USA dump. Its files are extracted once; the ROM isn't kept.",
             false, !busy)) {
         SIM_Files_PickToOpen("Black 2 or White 2 (.nds)", ".nds,.*", OnGen5RomPicked, nullptr);
     }
@@ -268,15 +338,15 @@ void DrawGames()
         if (playing) {
             subtitle = "Playing now";
         } else if (sConfirmSwitch == i) {
-            subtitle = "Tap again to save and switch (the app restarts)";
+            subtitle = "Tap again: saves, restarts and switches";
         } else {
-            subtitle = "Tap to switch to it";
+            subtitle = "Tap to switch";
         }
         if (carts[i].info[0] != '\0') {
             subtitle += std::string(". ") + carts[i].info;
         }
         if (strstr(carts[i].name, "(modified)") != nullptr) {
-            subtitle += ". Eterna doesn't recognise its changes: parts of it may not work";
+            subtitle += ". Eterna doesn't recognise its changes: parts may not work";
         }
         if (Card(carts[i].name, subtitle.c_str(), playing) && !playing) {
             if (sConfirmSwitch == i) {
@@ -290,25 +360,24 @@ void DrawGames()
     }
     Status(sGamesMessage.c_str());
 
-    if (Button("Add a game", "A ROM hack like Renegade Platinum: choose a folder with your ROM and its patches, and "
-                             "the app applies them.")) {
+    // In an app with a game picker of its own (SinjohDS), games are added there
+    if (!SIM::Settings::HasLauncher()
+        && Button("Add a game", "A hack like Renegade Platinum, from your ROM and its patches.")) {
         sGamesMessage.clear();
         SIM_Carts_Add(GameAdded);
     }
     // A randomized game: what became what
     const char *log = Randomizer_LogPath();
-    if (log != nullptr && Button("Save the randomizer's log", "Every Pokemon this game's randomizer changed: the "
-                                 "starters, each area's wild Pokemon and each trainer's team. Spoilers!",
+    if (log != nullptr && Button("Save the randomizer's log", "Every starter, wild Pokemon and trainer team it changed. Spoilers!",
                                  false, SIM_Files_IsBusy() == FALSE)) {
         std::string name = std::string(current->name) + " log.txt";
         SIM_Files_SaveCopy("Save the randomizer's log", log, name.c_str(), LogSaved, nullptr);
     }
     bool ask = SIM_Carts_AskAtLaunch() != FALSE;
-    if (Toggle("Choose the game when the app starts", "Only asked when more than one game is installed.", &ask)) {
+    if (Toggle("Choose the game when the app starts", "Only with more than one game installed.", &ask)) {
         SIM_Carts_SetAskAtLaunch(ask ? TRUE : FALSE);
     }
-    Note("Each game has its own files and saves; the settings are shared. Switching saves your game first when it "
-         "can be.");
+    Note("Saves are per game, settings shared. Switching saves first when it can.");
 }
 
 // --- Saves -----------------------------------------------------------------------------------
@@ -419,8 +488,8 @@ void DrawSlotSync(int slot, bool atMenu)
     Note(text);
     char label[96];
     snprintf(label, sizeof(label), "Use %s's save", sync.thereDevice);
-    if (Button(label, atMenu ? "Loads it here. This device's is kept as .bak."
-                             : "Go back to the main menu first (Games > Reset to the title screen).",
+    if (Button(label, atMenu ? "Loads it here; this one is kept as .bak."
+                             : "From the main menu only (Games > Reset).",
             sync.state == SAVE_SYNC_CONFLICT, atMenu)) {
         char err[160] = "";
         if (SaveSync_Resolve(slot, FALSE, err, sizeof(err))) {
@@ -429,8 +498,7 @@ void DrawSlotSync(int slot, bool atMenu)
             SetSavesStatus(err, true);
         }
     }
-    if (sync.state == SAVE_SYNC_CONFLICT && Button("Keep this device's save", "Sends it to the folder, and the other "
-                                                   "device loads it on its main menu.")) {
+    if (sync.state == SAVE_SYNC_CONFLICT && Button("Keep this device's save", "The other device loads it on its main menu.")) {
         char err[160] = "";
         if (SaveSync_Resolve(slot, TRUE, err, sizeof(err))) {
             SetSavesStatus("Kept this one. The other device gets it next.", false);
@@ -452,13 +520,12 @@ void OnSyncFolderPicked(const char *path, void *)
 void DrawSync()
 {
     Section("Sync with your other devices");
-    Note("Play the same game on the Thor and a computer: the saves go through a folder that Syncthing, a network "
-         "share or a cloud drive keeps the same on both. After you save, this device copies the save there; the "
-         "other one loads it on its main menu.");
+    Note("Saves travel through a folder your devices share (Syncthing, network share, cloud drive), and load on "
+         "the other one's main menu.");
     const char *folder = SaveSync_Folder();
     const bool busy = SIM_Files_IsBusy() != FALSE;
     if (folder[0] == '\0') {
-        if (Button("Choose the sync folder", "The same folder on every device: Syncthing's, a network share...",
+        if (Button("Choose the sync folder", "The same folder on every device.",
                 true, !busy)) {
             SIM_Files_PickFolderPath("Choose the sync folder", OnSyncFolderPicked, nullptr);
         }
@@ -477,8 +544,7 @@ void DrawSync()
         }
     }
     if (!SIM_Files_HasStorageAccess()) {
-        if (Button("Allow access to the folder", "Android asks for \"All files access\": turn it on for this app, "
-                                                 "then come back.", folder[0] != '\0')) {
+        if (Button("Allow access to the folder", "Turn on \"All files access\" for this app, then come back.", folder[0] != '\0')) {
             SIM_Files_RequestStorageAccess();
         }
     }
@@ -496,7 +562,7 @@ void DrawSaves()
         sSelectedSlot = current;
     }
 
-    Note("Each slot is a separate game. On the main menu, L and R switch slots too.");
+    Note("Each slot is a separate game (L / R on the main menu).");
     for (int slot = 0; slot < SAVE_SLOT_COUNT; slot++) {
         SaveSlotInfo info;
         SaveSlots_GetInfo(slot, &info);
@@ -512,7 +578,7 @@ void DrawSaves()
                 info.savedAt[0] != '\0' ? ", saved " : "", info.savedAt);
         } else {
             snprintf(title, sizeof(title), "Slot %d: saved game", slot + 1);
-            snprintf(subtitle, sizeof(subtitle), "%sDetails show once it has been loaded", slot == current ? "In use. " : "");
+            snprintf(subtitle, sizeof(subtitle), "%sDetails after first load", slot == current ? "In use. " : "");
         }
         if (info.hasData && SaveVersion_Count() > 0) {
             const size_t used = strlen(subtitle);
@@ -540,15 +606,13 @@ void DrawSaves()
     snprintf(label, sizeof(label), "Slot %d", slot + 1);
     Section(label);
     if (slot != current) {
-        if (Button("Use this slot", atMenu ? "Loads it on the main menu." : "Go back to the main menu first (or press L/R "
-                   "there).", false, atMenu)) {
+        if (Button("Use this slot", atMenu ? "Loads on the main menu." : "From the main menu only (or L / R there).", false, atMenu)) {
             SaveSlots_RequestSwitch(slot);
         }
     }
     const bool inUse = SaveSlots_IsInUse(slot) != FALSE;
-    if (Button("Import a save", inUse ? "This slot's game is running: go back to the main menu to replace it."
-                                      : "A .sav (melonDS, most emulators) or .dsv (DeSmuME) from an emulator or "
-                                        "another device. The old one is kept as .bak.",
+    if (Button("Import a save", inUse ? "In use: go to the main menu first."
+                                      : "A .sav or .dsv from an emulator or device. The old one is kept as .bak.",
             false, !busy && !inUse)) {
         sImportSlot = slot;
         sSavesStatus.clear();
@@ -556,7 +620,7 @@ void DrawSaves()
     }
     SaveSlotInfo info;
     SaveSlots_GetInfo(slot, &info);
-    if (Button("Export this save", "A 512 KB .sav that melonDS and other emulators load as it is.", false,
+    if (Button("Export this save", "A 512 KB .sav that emulators load as is.", false,
             !busy && info.hasData)) {
         sSavesStatus.clear();
         ExportSlot(slot);
@@ -569,9 +633,9 @@ void DrawSaves()
             names[i] = SaveVersion_Name(i);
         }
         int version = SaveVersion_ForSlot(slot);
-        if (Choice("Version", inUse ? "This slot's game is running: go back to the main menu to change it."
-                                    : "The one this save started in. Change it only for a save from the other "
-                                      "version (an imported one): Pokemon you have keep their abilities and stats.",
+        if (Choice("Version", inUse ? "In use: go to the main menu first."
+                                    : "Change only for a save imported from the other version. Pokemon you have "
+                                      "don't change.",
                 &version, names, versions, !inUse)) {
             SaveVersion_SetForSlot(slot, version);
             char text[96];
@@ -585,19 +649,18 @@ void DrawSaves()
     DrawSync();
 
     Section("Autosave");
-    ConfigToggle("Save automatically", "While exploring, every few minutes.", &config->autosave);
+    ConfigToggle("Save automatically", "Every few minutes while exploring.", &config->autosave);
     int minutes = config->autosaveMinutes;
     if (Stepper("Every", nullptr, &minutes, 1, 30, 1, "%d min", config->autosave != FALSE)) {
         config->autosaveMinutes = minutes;
         SaveConfig();
     }
-    ConfigToggle("Save when leaving the app", "When it's closed or sent to the background.", &config->autosaveOnExit);
-    Note("Autosave only saves where the menu's SAVE would, while you're standing still, and after you've saved this "
-         "game yourself once.");
+    ConfigToggle("Save when leaving the app", "When closed or sent to the background.", &config->autosaveOnExit);
+    Note("Autosave waits until you stand still where SAVE works, after your first own save.");
 
     const char *reason = nullptr;
     const bool canSave = Autosave_CanSaveNow(&reason) != FALSE;
-    std::string help = canSave ? std::string("Saves the game now, like the menu's SAVE.")
+    std::string help = canSave ? std::string("The same as the menu's SAVE.")
                                : std::string("Not right now: ") + (reason != nullptr ? reason : "the game can't save here");
     if (Button("Save now", help.c_str(), false, canSave)) {
         if (Autosave_SaveNow("Saved")) {
@@ -615,65 +678,66 @@ void DrawSaves()
 void DrawClock()
 {
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
-    Section("Clock");
-    int total = config->clockOffsetMinutes;
-    int days = total / (24 * 60);
-    int hours = (total - days * 24 * 60) / 60;
-    bool changed = Stepper("Hours ahead", nullptr, &hours, -23, 23, 1, "%+d h");
-    changed |= Stepper("Days ahead", nullptr, &days, 0, 6, 1, days == 1 ? "%d day" : "%d days");
+    Section(PORT_SETTINGS_SECTION_CLOCK);
+    int days = 0;
+    int hours = 0;
+    PortClock_Split(config->clockOffsetMinutes, &days, &hours);
+    bool changed = Stepper(PORT_SETTINGS_CLOCK_HOURS, nullptr, &hours, -PORT_CLOCK_MAX_HOURS, PORT_CLOCK_MAX_HOURS, 1,
+        "%+d h");
+    changed |= Stepper(PORT_SETTINGS_CLOCK_DAYS, nullptr, &days, 0, PORT_CLOCK_MAX_DAYS, 1,
+        days == 1 ? "%d day" : "%d days");
     if (changed) {
-        config->clockOffsetMinutes = days * 24 * 60 + hours * 60;
+        config->clockOffsetMinutes = PortClock_Join(days, hours);
         SIM_SetClockOffset((long long)config->clockOffsetMinutes * 60);
         SaveConfig();
     }
 
     // What the game sees now
-    const time_t now = time(nullptr) + (time_t)SIM_GetClockOffset();
-    const struct tm *local = localtime(&now);
-    if (local != nullptr) {
-        static const char *const kDays[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
-        const int hour = local->tm_hour;
-        // As TimeOfDayForHour (rtc.c)
-        const char *part = hour < 4 ? "late night" : hour < 10 ? "morning" : hour < 17 ? "day" : hour < 20 ? "evening" : "night";
-        char text[96];
-        snprintf(text, sizeof(text), "Game clock: %s %02d:%02d (%s)%s", kDays[local->tm_wday], hour, local->tm_min, part,
-            config->clockOffsetMinutes == 0 ? ", the device's time" : "");
-        Note(text);
-    }
+    char text[96];
+    PortClock_Describe(text, sizeof(text), SIM_GetClockOffset());
+    Note(text);
 }
 
 void DrawGameplay()
 {
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
-    Section("Field moves");
-    ConfigToggle("Field moves without HMs", "With the HM in your bag (and its badge), Cut, Fly, Surf, Strength, "
-        "Rock Smash, Waterfall, Rock Climb and Defog work without teaching the move: a Pokemon that could learn "
-        "it does it. Fly and the others show in that Pokemon's menu.", &config->hmFree);
-    Section("Items and EXP");
-    ConfigToggle("Use another Repel?", "When a Repel wears off and the bag has another, the game asks whether to use "
-        "one (as in Black and White): the same kind as last time, or the weakest you have.", &config->repelPrompt);
-    ConfigToggle("Exp. Share for the whole party", "As in X and Y: the Pokemon that battled each get all the EXP, "
-        "and the rest of the party (not fainted) half as much.", &config->expShareAll);
-    ConfigToggle("Infinite TM uses", "TMs are not used up when taught, and the shops don't buy them. The bag "
-        "doesn't show how many you have.", &config->infiniteTMs);
+    Section(PORT_SETTINGS_SECTION_TEXT);
+    ConfigToggle(PORT_SETTINGS_INSTANT_TEXT, PORT_SETTINGS_INSTANT_TEXT_HELP, &config->instantText);
+    ConfigToggle(PORT_SETTINGS_INSTANT_BARS, PORT_SETTINGS_INSTANT_BARS_HELP, &config->instantBars);
+    // Pokemon names in normal case (port-common's port/text_case.h): greyed out, and off, for a ROM hack's text
+    const bool vanillaText = TextCase_Available() != FALSE;
+    BOOL nameCase = vanillaText ? config->pokemonNamesNormalCase : FALSE;
+    NextInfo(vanillaText ? PORT_SETTINGS_NAME_CASE_INFO : "");
+    ConfigToggle(PORT_SETTINGS_NAME_CASE, vanillaText ? PORT_SETTINGS_NAME_CASE_HELP : PORT_SETTINGS_NAME_CASE_HACK_HELP,
+        vanillaText ? &config->pokemonNamesNormalCase : &nameCase, vanillaText);
+
+    Section(PORT_SETTINGS_SECTION_HELPERS);
+    NextInfo(PORT_SETTINGS_HM_FREE_INFO("Cut, Fly, Surf, Strength, Rock Smash, Waterfall, Rock Climb and Defog"));
+    ConfigToggle(PORT_SETTINGS_HM_FREE, PORT_SETTINGS_HM_FREE_HELP, &config->hmFree);
+    ConfigToggle(PORT_SETTINGS_REPEL_PROMPT, PORT_SETTINGS_REPEL_PROMPT_HELP, &config->repelPrompt);
+    ConfigToggle(PORT_SETTINGS_EXP_SHARE_ALL, PORT_SETTINGS_EXP_SHARE_ALL_HELP, &config->expShareAll);
+    ConfigToggle(PORT_SETTINGS_LESS_GRINDING, PORT_SETTINGS_LESS_GRINDING_HELP, &config->lessGrinding);
+#ifdef GEN5_BATTLES
+    // Greyed out and on while the Gen 5 screens imply it (gen5/game/gen5_screens_ui.cpp)
+    Gen5Screens_DrawInfiniteTMToggle(&config->infiniteTMs, SaveConfig);
+#else
+    ConfigToggle("Infinite TM uses", "TMs aren't used up. Shops won't buy them; the bag hides their count.", &config->infiniteTMs);
+#endif
     Section("Following Pokemon");
     // Following Platinum (in Renegade Platinum or on its own) has followers of its own: this is off then
     const bool hackFollowers = FollowingHack_IsActive() != FALSE;
     BOOL followers = hackFollowers ? FALSE : config->followerPokemon;
     if (hackFollowers) {
-        ConfigToggle("Following Pokemon", "Following Platinum is installed: its followers are used instead.",
+        ConfigToggle("Following Pokemon", "Following Platinum's own followers are used instead.",
             &followers, false);
     } else {
-        ConfigToggle("Following Pokemon", "As in HeartGold and SoulSilver: your first Pokemon that can battle walks "
-            "behind you. It goes back in its ball on a bike, surfing and with a partner. Talk to it to hear its cry. "
-            "Species without an overworld sprite in Platinum walk as their party icon.", &config->followerPokemon);
+        NextInfo("Your first Pokemon that can battle follows you; talk to it to hear its cry. It returns to its "
+                 "ball on a bike, while surfing and with a partner. Species without a Platinum overworld sprite "
+                 "walk as their party icon.");
+        ConfigToggle("Following Pokemon", "Your lead Pokemon walks behind you, as in HeartGold.", &config->followerPokemon);
     }
+    DrawTrainingRules();
     DrawClock();
-    Section("Speed");
-    ConfigToggle("Instant text", "Messages appear at once, up to where they wait for a button.",
-        &config->instantText);
-    ConfigToggle("Instant HP and EXP bars", "Battle bars jump to their new value instead of sliding there.",
-        &config->instantBars);
 }
 
 // --- Battles: Gen 5 battles and their ROM ------------------------------------------------------
@@ -683,18 +747,17 @@ void DrawBattles()
 {
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
     Section("Gen 5 battles");
-    ConfigToggle("Gen 5 battles", "Battles in Black 2 and White 2's engine: their 3D arenas, moving camera, "
-        "animated Pokemon and Gen 5 rules, with your party, your bag and the results kept, and catching. Experimental: "
-        "wild Pokemon in tall grass, caves and water, and single battles against the trainers on routes (with "
-        "Platinum's AI); double battles, Gym Leaders and the rival stay in Platinum's battles for now. Needs Black 2 "
-        "or White 2, below.", &config->gen5Battles, Gen5Rom_GameName() != nullptr);
-    ConfigToggle("Gen 5 screens", "The Pokemon Summary screen in Black 2 and White 2's own design, kept to the "
-        "middle of a widescreen display. Experimental: the PC and the party screen are still Platinum's. Needs Black 2 "
-        "or White 2, below.", &config->gen5Screens, Gen5Rom_GameName() != nullptr);
+    NextInfo("Black 2 and White 2's 3D arenas, moving camera, animated Pokemon and Gen 5 rules, keeping your "
+             "party, bag, results and catches.\n\nSo far: wild Pokemon (grass, caves, water) and single route "
+             "trainers, with Platinum's AI. Double battles, Gym Leaders and the rival stay in Platinum's battles.");
+    ConfigToggle("Gen 5 battles", "Black 2 and White 2's battle engine. Needs the ROM below. Experimental.", &config->gen5Battles, Gen5Rom_GameName() != nullptr);
+    // Turning it on warns that TMs become infinite first (gen5/game/gen5_screens_ui.cpp, shared with HGSS)
+    Gen5Screens_DrawToggle(&config->gen5Screens, SaveConfig);
+    NextInfo("The ground, trees and buildings around you, turned to face your opponent. Gym Leaders, Team Galactic "
+             "and the Elite Four get backdrops of their own.");
     DrawGen5Rom();
     Section("Try it");
-    if (Button("Wild battle in the Gen 5 engine", "A level 5 Bidoof against your first Pokemon, in Black 2 and White "
-               "2's engine (it needs the ROM above). Close the settings to see it.",
+    if (Button("Wild battle in the Gen 5 engine", "A Lv. 5 Bidoof vs. your lead. Close settings to see it.",
             false, Gen5Rom_GameName() != nullptr)) {
         Gen5Battle_StartDebug(SPECIES_BIDOOF, 5);
     }
@@ -703,14 +766,20 @@ void DrawBattles()
 
 // --- Challenges: Nuzlocke mode and the level cap -----------------------------------------------
 
+bool ConfigChoice(const char *label, const char *help, int *setting, const int *values, const char *const *labels,
+    int count);
+
 void DrawChallenges()
 {
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
     DrawNuzlockeMode();
-    Section("Level cap");
-    ConfigToggle("Hard level cap", "Pokemon get no EXP from battles past the level cap: the level of the next gym "
-        "leader's strongest Pokemon (the Champion's after 8 badges), read from the game's own trainer data. The Gear's "
-        "Trainer tab shows the cap and the bosses' teams. Nuzlocke mode has a cap of its own.", &config->hardLevelCap);
+    Section(PORT_SETTINGS_SECTION_LEVEL_CAP);
+    static const int kCapValues[PORT_LEVEL_CAP_COUNT] = { PORT_LEVEL_CAP_OFF, PORT_LEVEL_CAP_STANDARD,
+        PORT_LEVEL_CAP_HARD };
+    static const char *const kCapLabels[PORT_LEVEL_CAP_COUNT] = { PORT_SETTINGS_LEVEL_CAP_OFF,
+        PORT_SETTINGS_LEVEL_CAP_STANDARD, PORT_SETTINGS_LEVEL_CAP_HARD };
+    ConfigChoice(PORT_SETTINGS_LEVEL_CAP, PORT_SETTINGS_LEVEL_CAP_HELP, &config->levelCap, kCapValues, kCapLabels,
+        PORT_LEVEL_CAP_COUNT);
 }
 
 // --- Display: the frame rate (after libntr's own settings there) --------------------------------
@@ -718,27 +787,28 @@ void DrawChallenges()
 bool ConfigChoice(const char *label, const char *help, int *setting, const int *values, const char *const *labels,
     int count);
 
+// Display: Camera tilt, right after libntr's Widescreen (SIM::Settings::AddDisplayViewOptions)
+void DrawCameraTilt()
+{
+    SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
+    static const int kTiltValues[PORT_CAMERA_TILT_LEVELS] = { 0, 1, 2 };
+    static const char *const kTiltLabels[PORT_CAMERA_TILT_LEVELS] = { PORT_SETTINGS_CAMERA_TILT_STANDARD,
+        PORT_SETTINGS_CAMERA_TILT_SLIGHTLY, PORT_SETTINGS_CAMERA_TILT_LOWER };
+    ConfigChoice(PORT_SETTINGS_CAMERA_TILT, PORT_SETTINGS_CAMERA_TILT_HELP, &config->cameraTilt, kTiltValues,
+        kTiltLabels, PORT_CAMERA_TILT_LEVELS);
+}
+
 void DrawFrameRate()
 {
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
-    Section("Frame rate");
-    ConfigToggle("60 FPS", "Smooth walking and scrolling: the overworld runs at 60 frames a second. Music keeps its "
-                           "speed.", &config->enable60fps);
+    Section(PORT_SETTINGS_SECTION_FRAME_RATE);
+    ConfigToggle(PORT_SETTINGS_60FPS, PORT_SETTINGS_60FPS_HELP, &config->enable60fps);
     const bool fps60 = config->enable60fps != FALSE;
-    ConfigToggle("Keep the real speed", "Walking, biking, animations and map props move at the DS speed at 60 FPS.",
-        &config->enable60fpsSpeedFix, fps60);
-    ConfigToggle("60 FPS in battles and menus too", "Everything off the overworld then runs twice as fast.",
-        &config->enable60fpsEverywhere, fps60);
-    Section("Camera");
-    static const int kTiltValues[] = { 0, 1, 2 };
-    static const char *const kTiltLabels[] = { "Standard", "Slightly lower", "Lower" };
-    ConfigChoice("Camera tilt", "The overworld camera lower, between Platinum's nearly top-down view and Black 2 and "
-        "White 2's: a little more of what is ahead shows, a little less of what is behind.", &config->cameraTilt,
-        kTiltValues, kTiltLabels, 3);
+    ConfigToggle(PORT_SETTINGS_60FPS_SPEED, PORT_SETTINGS_60FPS_SPEED_HELP, &config->enable60fpsSpeedFix, fps60);
+    ConfigToggle(PORT_SETTINGS_60FPS_EVERYWHERE, PORT_SETTINGS_60FPS_EVERYWHERE_HELP, &config->enable60fpsEverywhere,
+        fps60);
     Section("Drawing");
-    ConfigToggle("Draw every DS frame", "Battles and menus make a new picture every other DS frame; normally only "
-        "those are drawn, which halves the work there. Turn this on if something flickers.",
-        &config->drawEveryFrame);
+    ConfigToggle(PORT_SETTINGS_DRAW_EVERY_FRAME, PORT_SETTINGS_DRAW_EVERY_FRAME_HELP, &config->drawEveryFrame);
 }
 
 // --- Gear ------------------------------------------------------------------------------------
@@ -746,7 +816,7 @@ void DrawFrameRate()
 void DrawGear()
 {
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
-    if (ConfigToggle("Show the Gear", "The companion on the lower screen: battle info, party, encounters, trainer.",
+    if (ConfigToggle("Show the Gear", "Lower screen: battle info, party, encounters, trainer.",
             &config->gearEnabled)) {
         if (!config->gearEnabled) {
             SIM_Companion_SetFullScreen(FALSE);
@@ -754,11 +824,9 @@ void DrawGear()
     }
     static const char *const kLevels[] = { "Vanilla", "Guide", "Everything" };
     static const char *const kHelp[] = {
-        "Only what the game itself shows: no encounter guide or hidden values.",
-        "Adds the encounter guide, type matchups, damage estimates (% of HP) and who moves first; "
-        "species you haven't seen stay hidden.",
-        "Also hidden values: IVs/EVs, exact damage and speed, the opponents' abilities, items, moves and "
-        "whole team.",
+        "Only what the game itself shows.",
+        "Adds encounters, matchups, damage % and turn order; unseen species hidden.",
+        "Also IVs/EVs, exact damage and speed, and foes' full teams and sets.",
     };
     int level = config->gearDiscovery;
     if (level < 0 || level > 2) {
@@ -768,10 +836,9 @@ void DrawGear()
         config->gearDiscovery = level;
         SaveConfig();
     }
-    ConfigToggle("Battle menu on the Gear", "In battles the Gear takes the whole lower screen with Fight, Bag, Pokemon, "
-        "Run and your moves with their matchups. The DS screen comes back for the bag and the party.",
+    ConfigToggle("Battle menu on the Gear", "Fight, Bag, Pokemon, Run and moves with matchups on the lower screen.",
         &config->gearBattleControls, config->gearEnabled != FALSE);
-    Note("Tap Full in the Gear (or press L3) to give it the whole lower screen, Split for the DS screen.");
+    Note("Full / Split (or L3) sizes the Gear.");
 }
 
 // --- Cheats ----------------------------------------------------------------------------------
@@ -799,34 +866,33 @@ void DrawCheats()
     SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
 
     Section("Field moves");
-    ConfigToggle("Field moves without badges", "Cut, Fly, Surf, Strength, Rock Smash, Waterfall, Rock Climb and "
-        "Defog work before you have the badge they need. It can take you past the story's order.",
+    ConfigToggle("Field moves without badges", "Use them before their badges. Can break story order.",
         &config->hmNoBadges);
 
     Section("Exploring");
     ConfigToggle("Walk through walls", nullptr, &config->walkThroughWalls);
-    ConfigToggle("No wild encounters", "Wild Pokemon don't appear in grass, caves or water.",
+    ConfigToggle("No wild encounters", "None in grass, caves or water.",
         &config->disableRandomEncounters);
-    ConfigToggle("Eggs hatch in a few steps", "Eggs in your party hatch after a few steps.", &config->fastEggs);
+    ConfigToggle("Eggs hatch in a few steps", "Applies to Eggs in your party.", &config->fastEggs);
 
     Section("Battles");
     static const int kExpValues[] = { 100, 150, 200, 300, 500 };
     static const char *const kExpLabels[] = { "1x", "1.5x", "2x", "3x", "5x" };
-    ConfigChoice("EXP from battles", "How much EXP your Pokemon get, on top of the game's own bonuses.",
+    ConfigChoice("EXP from battles", "On top of the game's own bonuses.",
         &config->expPercent, kExpValues, kExpLabels, 5);
-    ConfigToggle("Every Poke Ball catches", "Wild Pokemon are caught with the first ball, whatever the ball.",
+    ConfigToggle("Every Poke Ball catches", "The first ball always works.",
         &config->alwaysCatch);
-    ConfigToggle("Moves don't use PP", "Your Pokemon's moves never run out in battle.", &config->infinitePP);
-    ConfigToggle("Always get away", "Running from wild Pokemon always works, even when they trap you.",
+    ConfigToggle("Moves don't use PP", "Your Pokemon never run out of PP.", &config->infinitePP);
+    ConfigToggle("Always get away", "Escape wild Pokemon, even when trapped.",
         &config->alwaysEscape);
     ConfigToggle("Run from trainer battles", nullptr, &config->runFromTrainerBattles);
 
     Section("Pokemon");
     static const int kShinyValues[] = { 0, 1024, 256, 64, 1 };
     static const char *const kShinyLabels[] = { "Normal", "1/1024", "1/256", "1/64", "Always" };
-    ConfigChoice("Shiny odds", "Wild Pokemon (legendaries too) and hatched eggs. Normal is the game's own 1 in 8192.",
+    ConfigChoice("Shiny odds", "Wild Pokemon and Eggs. Normal is 1 in 8192.",
         &config->shinyOdds, kShinyValues, kShinyLabels, 5);
-    ConfigToggle("Any Pokemon learns any TM or HM", "Every Pokemon can be taught every TM and HM.", &config->anyTM);
+    ConfigToggle("Any Pokemon learns any TM or HM", "Every Pokemon, every TM and HM.", &config->anyTM);
 }
 
 // --- GBA slot --------------------------------------------------------------------------------
@@ -861,9 +927,8 @@ void OnGBASaveExported(BOOL saved, void *)
 
 void DrawGBASlot()
 {
-    Note("A DS Lite has a GBA slot, and Platinum looks in it: with Ruby, Sapphire, Emerald, FireRed or LeafGreen there, "
-         "some grass gets Pokemon from that game (once you have the National Pokedex), and the main menu offers Migrate "
-         "from... to send Pokemon from its save to Pal Park.");
+    Note("With a Gen 3 game in the slot, some of its Pokemon appear in grass (after the National Pokedex), and "
+         "Migrate from... sends Pokemon from its save to Pal Park.");
 
     Section("Game in the slot");
     const int game = GBASlot_Game();
@@ -913,19 +978,17 @@ void DrawGBASlot()
         }
         Card(title, subtitle);
     } else {
-        Note("No save: the dual-slot Pokemon still appear, but there's nothing to migrate.");
+        Note("No save: dual-slot Pokemon appear, but nothing to migrate.");
     }
 
     if (Button(hasSave ? "Choose another save" : "Choose a save",
-            "A .sav from a GBA emulator (mGBA, VBA, RetroArch...). Platinum works on its own copy: the file you choose "
-            "isn't changed.",
+            "A GBA emulator's .sav. Platinum uses a copy of it.",
             !hasSave, !busy)) {
         sGBAStatus.clear();
         SIM_Files_PickToOpen("GBA save (.sav)", ".sav,.srm,.fla,.*", OnGBASavePicked, nullptr);
     }
     if (hasSave) {
-        if (Button("Export the save", "Migrating takes Pokemon out of the GBA save, as from the cartridge. Export it to "
-                   "carry on with that save in an emulator.", false, !busy)) {
+        if (Button("Export the save", "Migrating removes Pokemon from it. Export to keep playing it.", false, !busy)) {
             sGBAStatus.clear();
             char name[64];
             snprintf(name, sizeof(name), "Pokemon %s.sav", game != GBA_SLOT_NONE ? GBASlot_GameName(game) : "GBA");
@@ -938,8 +1001,7 @@ void DrawGBASlot()
         }
     }
     Status(sGBAStatus.c_str(), sGBAError);
-    Note("Migrate from... appears on the main menu when it next opens, once you have the National Pokedex. The GBA game "
-         "must be in the same language as this one.");
+    Note("Migrate from... needs the National Pokedex and a GBA game in the same language.");
 }
 
 // --- Debugging (on the Advanced page) --------------------------------------------------------
@@ -966,29 +1028,39 @@ void DrawDebug()
 // libntr's Link play page: where the link is used in this game
 extern "C" const char *SIM_Prj_LinkPlayHint(void)
 {
-    return "In the game: upstairs in any Pokemon Center. The middle counter's Union Room is for trading, battling and "
-           "chatting with the other player (talk to them there); the right-hand counter's Colosseum is for battles. "
-           "Both of you save on the way in, as on the DS.";
+    return "In game: upstairs in a Pokemon Center. Middle counter: Union Room (talk to the other player to trade "
+           "or battle). Right counter: Colosseum.";
 }
 
 void SIM_Prj_SettingsPages()
 {
-    // In groups: your game (10-20), playing it (30-34), the device (40-65; libntr's Display 40, Sound 50, Controls
-    // 60), connections (68-70; libntr's Link play 68), tools (80-90; libntr's Advanced 90)
-    SIM::Settings::AddPage("Games", "Reset to the title, switch games, add Renegade Platinum", DrawGames, 10);
-    SIM::Settings::AddPage("Saves", "Slots, autosave, import and export, sync", DrawSaves, 20);
-    SIM::Settings::AddPage("Gameplay", "Instant text, field moves, Repel prompt, Exp. Share, following Pokemon, clock",
-        DrawGameplay, 30);
+    // Most often changed first, the same pages and order in both games (port-common's port/settings_text.h): your
+    // game (10-20), playing it (30-36), the device (libntr's Display 40, Sound 50, Controls 60), connections (libntr's
+    // Link play 68, GBA slot 70), tools (80-90; libntr's Advanced 90)
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_GAMES,
+        SIM::Settings::HasLauncher() ? "Reset to the title, switch games" : "Reset to the title, switch games, add a ROM hack",
+        DrawGames, PORT_SETTINGS_ORDER_GAMES);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_SAVES, PORT_SETTINGS_SUMMARY_SAVES, DrawSaves, PORT_SETTINGS_ORDER_SAVES);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_GAMEPLAY,
+        "Text speed, Pokemon names, field moves, Repel, Exp. Share, EXP, TMs, EVs and IVs, following Pokemon, clock",
+        DrawGameplay,
+        PORT_SETTINGS_ORDER_GAMEPLAY);
 #ifdef GEN5_BATTLES
-    SIM::Settings::AddPage("Battles", "Gen 5 battles and their ROM", DrawBattles, 32);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_BATTLES, PORT_SETTINGS_SUMMARY_BATTLES, DrawBattles,
+        PORT_SETTINGS_ORDER_BATTLES);
 #endif
-    SIM::Settings::AddPage("Challenges", "Nuzlocke mode, the level cap", DrawChallenges, 34);
-    SIM::Settings::AddPage("Display", nullptr, DrawFrameRate, 40); // appended to libntr's page
-    SIM::Settings::AddPage("Gear", "The lower-screen companion", DrawGear, 65);
-    SIM::Settings::AddPage("GBA slot", "Pal Park and dual-slot Pokemon from a GBA save", DrawGBASlot, 70);
-    SIM::Settings::AddPage("Save editor", "Pokemon, items, money, badges, legendary events", SaveEditor_Draw, 80);
-    SIM::Settings::AddPage("Cheats", "Shiny odds, EXP, catching, PP, walls, encounters", DrawCheats, 82);
-    SIM::Settings::AddPage("Advanced", nullptr, DrawDebug, 90);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_CHALLENGES, "Nuzlocke mode, level cap", DrawChallenges,
+        PORT_SETTINGS_ORDER_CHALLENGES);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_GEAR, "The lower-screen companion", DrawGear, PORT_SETTINGS_ORDER_GEAR);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_DISPLAY, nullptr, DrawFrameRate, PORT_SETTINGS_ORDER_DISPLAY); // appended
+    SIM::Settings::AddDisplayViewOptions(DrawCameraTilt);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_GBA_SLOT, "Pal Park and dual-slot Pokemon from a GBA save", DrawGBASlot,
+        PORT_SETTINGS_ORDER_GBA_SLOT);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_CHEATS, "Shiny odds, EXP, catching, PP, walls, encounters", DrawCheats,
+        PORT_SETTINGS_ORDER_CHEATS);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_SAVE_EDITOR, "Pokemon, items, money, badges, legendary events",
+        SaveEditor_Draw, PORT_SETTINGS_ORDER_SAVE_EDITOR);
+    SIM::Settings::AddPage(PORT_SETTINGS_PAGE_ADVANCED, nullptr, DrawDebug, PORT_SETTINGS_ORDER_ADVANCED);
 }
 
 extern "C" void SIM_Prj_UIFont(const void **regular, int *regularSize, const void **bold, int *boldSize)

@@ -1,0 +1,45 @@
+# Widescreen: the evolution after Platinum's own battle (Gen 5 battles off). A level 6 Wurmple in the lead beats a wild
+# level 4 Chansey, grows to level 7 and evolves (the check is the shots). From turtwig, with widescreen on:
+#   TEST_CONFIG='SecondaryScreen=true Widescreen=true WindowWidth=768 WindowHeight=432'
+mash A until free
+give 265 6
+lead 1
+wild 113 4
+until battle
+until command timeout 6000
+wait 30
+mash A for 6000
+mash A for 400
+stillshot evo-01
+mash A for 400
+stillshot evo-02
+mash A for 400
+stillshot evo-03
+mash A for 400
+stillshot evo-04
+mash A for 400
+stillshot evo-05
+mash A for 400
+stillshot evo-06
+mash A for 400
+stillshot evo-07
+mash A for 400
+stillshot evo-08
+mash A for 400
+stillshot evo-09
+mash A for 400
+stillshot evo-10
+mash A for 400
+stillshot evo-11
+mash A for 400
+stillshot evo-12
+mash A for 400
+stillshot evo-13
+mash A for 400
+stillshot evo-14
+mash A for 400
+stillshot evo-15
+mash A until free timeout 12000
+shot back
+party
+exit 0

@@ -509,6 +509,13 @@ public class PlatinumActivity extends SDLActivity {
     /** Called from native code (SDL thread) when the ROM files still need extracting. */
     @SuppressWarnings("unused")
     public void requestRomImport() {
+        // SinjohDS's setup screen leaves the chosen ROM here: no need to ask for it again
+        File chosen = new File(dataDirectory(), SETUP_ROM);
+        File target = new File(dataDirectory(), "import.nds");
+        if (chosen.isFile() && chosen.renameTo(target)) {
+            nativeRomImportFinished(target.getAbsolutePath());
+            return;
+        }
         runOnUiThread(() -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -541,6 +548,23 @@ public class PlatinumActivity extends SDLActivity {
                 nativeDocumentPicked(null);
             }
         });
+    }
+
+    /** The ROM SinjohDS's setup screen leaves in an engine's data directory for its first start. */
+    static final String SETUP_ROM = "setup.nds";
+
+    /**
+     * Called from native code (sim_android.cpp, from a worker thread): a copy of a ROM, a hack just patched, for the
+     * player's ROMs folder.
+     */
+    @SuppressWarnings("unused")
+    public boolean saveRomCopy(String path, String name) {
+        return RomFolder.saveCopy(this, new File(path), name);
+    }
+
+    /** SinjohDS's folder for files both engines use, as seen from outside their activities. */
+    static File sharedDirectory(Context context) {
+        return new File(appFilesDirectory(context), SHARED_FOLDER);
     }
 
     /** Game codes (header bytes 0x0C-0x0F; comma-separated, "IPKE,IPGE") the ROMs copied from a picked folder may have. */

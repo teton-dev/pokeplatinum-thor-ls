@@ -1,0 +1,11 @@
+# Settings > Display > Camera tilt is on the page (both games), through the native settings' recorder: the page's JSON
+# in the log ("[native-settings] ..."), with SIM_NATIVE_SETTINGS=1 and SIM_NATIVE_SETTINGS_EVENTS ending in "close" (the
+# game waits while the settings are open), e.g. 'choice @Camera tilt 2|close' (CameraTilt=2 then in sim_config_prj.ini).
+# Without SIM_NATIVE_SETTINGS the shot is the ImGui page (and nothing closes it). From turtwig
+# (Goldenrod: hg/new-game).
+mash A until free
+settings Display
+wait 60
+stillshot display
+wait 30
+exit 0

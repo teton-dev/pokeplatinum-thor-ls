@@ -32,6 +32,11 @@
 #include "res/graphics/options_menu/config_gra.naix"
 #include "res/text/bank/options_menu.h"
 
+#ifdef SDK_PORT
+#include "../port/charcode_convert.h"
+#include "port/nuzlocke_mode.h"
+#endif
+
 #define MENU_TITLE_BASE_TILE      10
 #define MENU_TITLE_WIDTH          12
 #define MENU_TITLE_HEIGHT         2
@@ -120,6 +125,16 @@ typedef struct OptionsMenuData {
     void *dummy2B8;
 } OptionsMenuData;
 
+#ifdef SDK_PORT
+// Nuzlocke mode keeps Battle Style on SET: its row is gray and takes no input. The save's own choice stays as it is.
+static BOOL BattleStyleLocked(void)
+{
+    return NuzlockeMode_On();
+}
+#else
+#define BattleStyleLocked() FALSE
+#endif
+
 static void OptionsMenuVBlank(void *data);
 
 static int SetupMenuVisuals(OptionsMenuData *menuData);
@@ -181,7 +196,9 @@ BOOL OptionsMenu_Exit(ApplicationManager *appMan, int *state)
     if (menuData->saveSelections == 1) {
         menuData->options.textSpeed = menuData->entries.textSpeed.selected;
         menuData->options.battleScene = menuData->entries.battleScene.selected;
-        menuData->options.battleStyle = menuData->entries.battleStyle.selected;
+        if (!BattleStyleLocked()) {
+            menuData->options.battleStyle = menuData->entries.battleStyle.selected;
+        }
         menuData->options.soundMode = menuData->entries.soundMode.selected;
         menuData->options.buttonMode = menuData->entries.buttonMode.selected;
         menuData->options.messageBoxStyle = menuData->entries.messageBoxStyle.selected;
@@ -714,13 +731,14 @@ static void PrintTitleAndEntries(OptionsMenuData *menuData)
     for (i = 0; i < MAX_ENTRIES; i++) {
         String_Clear(string);
         MessageLoader_GetString(menuData->msgLoader, sEntryLabels[i], string);
+        const TextColor labelColor = i == ENTRY_BATTLE_STYLE && BattleStyleLocked() ? TEXT_COLOR(2, 15, 15) : whiteBg;
         Text_AddPrinterWithParamsAndColor(&menuData->windows.entries,
             FONT_SYSTEM,
             string,
             4,
             16 * i,
             TEXT_SPEED_NO_TRANSFER,
-            whiteBg,
+            labelColor,
             NULL);
     }
 
@@ -766,7 +784,7 @@ static void LoadAllEntryChoices(OptionsMenuData *menuData)
 
     menuData->entries.textSpeed.selected = menuData->options.textSpeed;
     menuData->entries.battleScene.selected = menuData->options.battleScene;
-    menuData->entries.battleStyle.selected = menuData->options.battleStyle;
+    menuData->entries.battleStyle.selected = BattleStyleLocked() ? OPTIONS_BATTLE_STYLE_SET : menuData->options.battleStyle;
     menuData->entries.soundMode.selected = menuData->options.soundMode;
     menuData->entries.buttonMode.selected = menuData->options.buttonMode;
     menuData->entries.messageBoxStyle.selected = menuData->options.messageBoxStyle;
@@ -815,6 +833,10 @@ static void PrintEntryChoices(OptionsMenuData *menuData, u16 entry)
         } else {
             color = darkGray;
         }
+        if (entry == ENTRY_BATTLE_STYLE && BattleStyleLocked()) {
+            // Gray: the value it stays on in the plain text color, the other one faint, nothing in red
+            color = i == menuData->entries.asArray[entry].selected ? darkGray : TEXT_COLOR(2, 15, 15);
+        }
 
         if (i == menuData->entries.asArray[entry].numChoices - 1) {
             textSpeed = TEXT_SPEED_NO_TRANSFER;
@@ -861,6 +883,13 @@ static void PrintBankEntryAsDescription(OptionsMenuData *menuData, u16 entry, BO
     TextColor color = TEXT_COLOR(1, 2, 15);
     String *string = String_Init(256, menuData->heapID);
     MessageLoader_GetString(menuData->msgLoader, entry, string);
+#ifdef SDK_PORT
+    if (entry == OptionsMenu_Text_BattleStyleDescription && BattleStyleLocked()) {
+        charcode_t chars[64];
+        CharCode_FromAscii("Nuzlocke mode: the battle style\nstays on SET.", chars, 64);
+        String_CopyChars(string, chars);
+    }
+#endif
 
     if (scheduleVRAMCopy == FALSE) {
         menuData->textPrinter = Text_AddPrinterWithParamsAndColor(&menuData->windows.description,
@@ -895,7 +924,7 @@ static void ProcessMainInput(OptionsMenuData *menuData)
 {
     OptionsMenuEntry *entry = &menuData->entries.asArray[menuData->cursor];
 
-    if (menuData->cursor != ENTRY_CLOSE) {
+    if (menuData->cursor != ENTRY_CLOSE && !(menuData->cursor == ENTRY_BATTLE_STYLE && BattleStyleLocked())) {
         if (JOY_NEW(PAD_KEY_RIGHT)) {
             entry->selected = (entry->selected + 1) % entry->numChoices;
             PrintEntryChoices(menuData, menuData->cursor);
@@ -932,7 +961,7 @@ static BOOL ChangesWereMade(OptionsMenuData *menuData)
 {
     return menuData->options.textSpeed != menuData->entries.textSpeed.selected
         || menuData->options.battleScene != menuData->entries.battleScene.selected
-        || menuData->options.battleStyle != menuData->entries.battleStyle.selected
+        || (!BattleStyleLocked() && menuData->options.battleStyle != menuData->entries.battleStyle.selected)
         || menuData->options.soundMode != menuData->entries.soundMode.selected
         || menuData->options.buttonMode != menuData->entries.buttonMode.selected
         || menuData->options.messageBoxStyle != menuData->entries.messageBoxStyle.selected;

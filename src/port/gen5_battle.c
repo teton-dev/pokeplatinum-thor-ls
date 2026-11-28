@@ -60,6 +60,8 @@
 #include "port/nuzlocke_mode.h"
 #include "port/sim_config_prj.h"
 #include "port/test_script.h"
+#include "port/training_rules.h"
+#include "port/training_rules_game.h"
 #include "easy_chat_sentence.h"
 #include "system.h"
 #include "trainer_info.h"
@@ -86,16 +88,10 @@ BOOL Gen5Battle_MoveBgShown(void)
 
 // The Pokedex entry or the naming screen after a catch, or an evolution after the battle, is up
 static BOOL sPostBattleScreen;
-static BOOL sEvolutionShown;
 
 BOOL Gen5Battle_PostBattleScreenShown(void)
 {
     return sPostBattleScreen;
-}
-
-BOOL Gen5Battle_EvolutionShown(void)
-{
-    return sPostBattleScreen && sEvolutionShown;
 }
 
 void Gen5Battle_RequestNext(void)
@@ -1062,8 +1058,6 @@ static void ArenaFromDTO(const FieldBattleDTO *dto, int *bg, int *terrain, int *
     }
 }
 
-int Gear_LevelCap(void);
-
 // The catching tutorial's two lines, as Platinum's battle has them (battle_display.c, battle_script.c): "All right! I
 // got its HP down! Time to throw a Poké Ball!" (Dawn's, or Lucas's "OK! Its HP is down!...") and "Dawn used a Poké
 // Ball!", the counterpart being the DTO's player
@@ -1114,16 +1108,14 @@ static void PcTextToGen5(FieldBattleDTO *dto, Pokemon *wild, unsigned short *des
     StringTemplate_Free(template);
 }
 
-// Nuzlocke mode's rules and the Hard level cap setting, for BW2's engine (gen5/src/runtime.c and its patches)
+// Nuzlocke mode's rules and the training rules (Less Grinding, the level cap, No EVs), for BW2's engine
+// (gen5/src/runtime.c and its patches)
 static void PortNuzlockeToGen5(FieldBattleDTO *dto)
 {
     const SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
-    int cap = config != NULL && config->hardLevelCap ? Gear_LevelCap() : 0;
-    const int nuzlockeCap = NuzlockeMode_LevelCap();
-    if (nuzlockeCap > 0 && (cap <= 0 || nuzlockeCap < cap)) {
-        cap = nuzlockeCap;
-    }
-    sBattle.levelCap = cap > 0 && cap <= MAX_POKEMON_LEVEL ? cap : 0;
+    sBattle.levelCap = TrainingRules_LevelCap();
+    sBattle.expMultiplier = config != NULL && config->lessGrinding ? PORT_LESS_GRINDING_EXP_MULTIPLIER : 1;
+    sBattle.noEVs = TrainingRules_NoEVs();
     sBattle.critGuard = NuzlockeMode_CritGuard();
     if (!sBattle.isTrainer) {
         // The catch rule (NuzlockeMode_OnWildBattleStart ran before the battle, in encounter.c)
@@ -1182,7 +1174,7 @@ static BOOL Init(ApplicationManager *appMan, int *state)
         }
     }
     sBattle.textSpeed = Options_TextSpeed(dto->options);
-    sBattle.setStyle = Options_BattleStyle(dto->options) == OPTIONS_BATTLE_STYLE_SET;
+    sBattle.setStyle = NuzlockeMode_On() || Options_BattleStyle(dto->options) == OPTIONS_BATTLE_STYLE_SET; // the mode: always SET
     sBattle.player.id = TrainerInfo_ID(trainerInfo);
     sBattle.player.gender = TrainerInfo_Gender(trainerInfo);
     sBattle.player.money = TrainerInfo_Money(trainerInfo);
@@ -1612,7 +1604,6 @@ static BOOL Main(ApplicationManager *appMan, int *state)
             dto->visitedContestHall, dto->pokedex, dto->bag, dto->records, dto->poketch, evoType, 0x1 | 0x2,
             HEAP_ID_EVOLUTION);
         sPostBattleScreen = TRUE;
-        sEvolutionShown = TRUE;
         *state = STATE_WAIT_FOR_EVOLUTION;
         return FALSE;
     }
@@ -1622,7 +1613,6 @@ static BOOL Main(ApplicationManager *appMan, int *state)
             dto->postBattleData = NULL;
             Heap_Destroy(HEAP_ID_EVOLUTION);
             sPostBattleScreen = FALSE;
-            sEvolutionShown = FALSE;
             *state = STATE_CHECK_EVOLUTION;
         }
         return FALSE;

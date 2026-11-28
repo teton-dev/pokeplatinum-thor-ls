@@ -85,11 +85,24 @@ static const u8 summaryPages[] = {
     SUMMARY_PAGE_MAX
 };
 
+#ifdef SDK_PORT
+// Evolution scenes begun and not yet freed
+static int sPortScenesShown;
+
+BOOL Evolution_PortShown(void)
+{
+    return sPortScenesShown > 0;
+}
+#endif
+
 EvolutionData *Evolution_Begin(Party *party, Pokemon *mon, int targetSpecies, Options *options, int showContest, Pokedex *pokedex, Bag *bag, GameRecords *records, Poketch *poketch, int method, int flags, enum HeapID heapID)
 {
     EvolutionData *evolutionData = (EvolutionData *)Heap_Alloc(heapID, sizeof(EvolutionData));
 
     MI_CpuClearFast(evolutionData, sizeof(EvolutionData));
+#ifdef SDK_PORT
+    sPortScenesShown++;
+#endif
     MI_CpuFill16((void *)GetHardwareMainBgPaletteAddress(), 0, GetHardwareMainBgPaletteSize());
     MI_CpuFill16((void *)GetHardwareSubBgPaletteAddress(), 0, GetHardwareSubBgPaletteSize());
 
@@ -179,6 +192,9 @@ BOOL Evolution_IsDone(EvolutionData *evolutionData)
 
 void Evolution_Free(EvolutionData *evolutionData)
 {
+#ifdef SDK_PORT
+    sPortScenesShown--;
+#endif
     SetScreenColorBrightness(DS_SCREEN_MAIN, COLOR_BLACK);
     SetScreenColorBrightness(DS_SCREEN_SUB, COLOR_BLACK);
     SetVBlankCallback(NULL, NULL);

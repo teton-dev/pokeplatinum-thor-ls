@@ -120,6 +120,14 @@ directory = libntr
 # only (they fade out above the ground level the game gives); drawn by the atmosphere's apply shader beside the fog: the
 # patches in a draw of their own, multiplied in (dst * (1 + light)), only while they are on, the glow added in the main
 # draw; for forests without the game's own (HGSS's Ilex Forest)
+# libntr_data_dirs.patch: the data directory comes from the activity (PlatinumActivity.dataDirectoryPath) and
+# SIM_SharedPath from its shared folder, for SinjohDS's engine folders (docs/thor/dev/merge-apps.md, M1); unchanged in
+# the one-game apps, whose activity names the files directory itself (2026-11-26)
+# libntr_wide_shift.patch: SIM_SetWidescreenShifts, rectangles of the 4:3 picture (chosen BG layers and OBJ priorities)
+# moved sideways in a wide scene, over the sides (Platinum's start menu to the right edge, its save window to the left,
+# BW2's HP gauges further out; docs/thor/dev/widescreen.md) (2026-11-27)
+# libntr_wide_window_edge.patch: in a wide frame, a window reaching x2 = 255 (the DS's widest) covers the picture's last
+# column too, which sits next to the sides (the evolution scene showed a backdrop-black line there) (2026-11-27)
 # libntr_enhanced_tuning.patch: enhanced graphics tuned for the 1.0.0 (2026-11-27, docs/thor/dev/enhanced-graphics.md): edge
 # marking leaves the screen's own edges alone (a 6-pixel frame around HGSS's overworld at 6x); the sprites' rim found per
 # screen pixel along the sun's way (it lit a whole DS row of some heads); the atmosphere's shafts dim the shadowed air
@@ -133,7 +141,14 @@ directory = libntr
 # The same patch has the screen flip mirror only what stands up from the shore (the slope from the shore to what is
 # mirrored, rebuilt from the depth; SIM_WATER_STAND): flat ground past a shore (Cherrygrove's beach) was mirrored as if
 # it stood up (2026-11-27)
-diff_files = libntr_g3_mult.patch, libntr_g3_clip.patch, libntr_g3_clear.patch, libntr_wide_obj.patch, libntr_snd_waveout.patch, libntr_g3_translucent_state.patch, libntr_wide_edge.patch, libntr_translucent_id.patch, libntr_g3_perspective.patch, libntr_wide_obj_edge.patch, libntr_wide_window.patch, libntr_bg_charbase.patch, libntr_wide_mirror.patch, libntr_wide_subtop.patch, libntr_tex_bank_d.patch, libntr_wide_stripe.patch, libntr_sprite_depth.patch, libntr_snd_lock.patch, libntr_g3_tex_wrap.patch, libntr_wide_subtop_bgs.patch, libntr_3d_premultiplied.patch, libntr_native_menus.patch, libntr_native_menus_carts.patch, libntr_carts_known.patch, libntr_battle_speed.patch, libntr_color_adjust.patch, libntr_native_screens.patch, libntr_second_swap_after.patch, libntr_android_pacing.patch, libntr_enhanced_grade.patch, libntr_enhanced_shadows.patch, libntr_enhanced_water.patch, libntr_enhanced_shadow_grid.patch, libntr_enhanced_sun_shadows_3d.patch, libntr_enhanced_highlights.patch, libntr_enhanced_atmosphere.patch, libntr_enhanced_shadow_res.patch, libntr_enhanced_shadow_map.patch, libntr_android_main_async.patch, libntr_enhanced_jubilife.patch, libntr_android_watchdog_status.patch, libntr_enhanced_water_mirror.patch, libntr_win64_build.patch, libntr_enhanced_shadow_stable.patch, libntr_test_missing_file.patch, libntr_win64_stdio.patch, libntr_enhanced_duo.patch, libntr_test_shot.patch, libntr_enhanced_fog_lamps.patch, libntr_enhanced_sun_patches.patch, libntr_enhanced_tuning.patch, libntr_enhanced_water_bake.patch
+# libntr_fast_forward.patch: fast-forward shows 60 to 20 frames a second (fewer while the game falls short of its
+# speed) and leaves the enhanced graphics out until it ends (SIM_EnhancedOn; widescreen and the resolution stay)
+# libntr_display_view_options.patch: SIM::Settings::AddDisplayViewOptions, a game's view options (Camera tilt) on the
+# Display page right after Widescreen instead of at its end
+# libntr_concise_text.patch: short menu help; SIM::UI::NextInfo puts an "i" pop-up beside a row (NativeSettings shows it too)
+# libntr_setup.patch: SinjohDS's setup and hacks: a patched ROM is also saved to the player's ROMs folder (activity saveRomCopy), and "Add a game" opens with the base ROM the picker left in imports/base
+# libntr_vcdiff_lzma.patch: xdelta patches with LZMA secondary compression (xdelta3's default): XZ Embedded (0BSD) vendored in libraries/sim/src/xz
+diff_files = libntr_g3_mult.patch, libntr_g3_clip.patch, libntr_g3_clear.patch, libntr_wide_obj.patch, libntr_snd_waveout.patch, libntr_g3_translucent_state.patch, libntr_wide_edge.patch, libntr_translucent_id.patch, libntr_g3_perspective.patch, libntr_wide_obj_edge.patch, libntr_wide_window.patch, libntr_bg_charbase.patch, libntr_wide_mirror.patch, libntr_wide_subtop.patch, libntr_tex_bank_d.patch, libntr_wide_stripe.patch, libntr_sprite_depth.patch, libntr_snd_lock.patch, libntr_g3_tex_wrap.patch, libntr_wide_subtop_bgs.patch, libntr_3d_premultiplied.patch, libntr_native_menus.patch, libntr_native_menus_carts.patch, libntr_carts_known.patch, libntr_battle_speed.patch, libntr_color_adjust.patch, libntr_native_screens.patch, libntr_second_swap_after.patch, libntr_android_pacing.patch, libntr_enhanced_grade.patch, libntr_enhanced_shadows.patch, libntr_enhanced_water.patch, libntr_enhanced_shadow_grid.patch, libntr_enhanced_sun_shadows_3d.patch, libntr_enhanced_highlights.patch, libntr_enhanced_atmosphere.patch, libntr_enhanced_shadow_res.patch, libntr_enhanced_shadow_map.patch, libntr_android_main_async.patch, libntr_enhanced_jubilife.patch, libntr_android_watchdog_status.patch, libntr_enhanced_water_mirror.patch, libntr_win64_build.patch, libntr_enhanced_shadow_stable.patch, libntr_test_missing_file.patch, libntr_win64_stdio.patch, libntr_enhanced_duo.patch, libntr_test_shot.patch, libntr_enhanced_fog_lamps.patch, libntr_enhanced_sun_patches.patch, libntr_data_dirs.patch, libntr_wide_shift.patch, libntr_enhanced_tuning.patch, libntr_enhanced_water_bake.patch, libntr_wide_window_edge.patch, libntr_fast_forward.patch, libntr_display_view_options.patch, libntr_concise_text.patch, libntr_setup.patch, libntr_vcdiff_lzma.patch
 
 [provide]
 dependency_names = NitroSDK

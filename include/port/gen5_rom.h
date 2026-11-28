@@ -23,6 +23,8 @@ void Gen5Rom_Import(const char *path, BOOL deleteAfter);
 
 // Called every frame the settings show: finishes an import on the game's thread (the self-check)
 void Gen5Rom_Update(void);
+// Starts the import of a ROM the app's setup screen left for the game, if one is there
+void Gen5Rom_ImportPending(void);
 
 enum Gen5RomState Gen5Rom_State(void);
 

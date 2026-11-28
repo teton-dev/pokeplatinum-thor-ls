@@ -1,0 +1,112 @@
+# Nuzlocke mode's catch status toast beside the area name pop-up (docs/thor/dev/nuzlocke.md). From nuz-normal
+# (Normal): a map jump to Jubilife City with a catch still open (Available in green), a Starly run from (in yellow, with its icon), the same with
+# Hard (Missed in red, the icon gray), back to Normal and the Starly caught (Completed in gray, with its icon), then no toast with Simple. The
+# check is the shots and the log's "Nuzlocke toast:" lines (statuses 1, 2, 3, 4; none with Simple).
+#
+#   tools/docker/desktop.sh test tests/scripts/nuzlocke_toast.txt --from nuz-normal  (with TEST_CONFIG_PRJ="[Cheats] AlwaysCatch=true")
+
+mash A until free
+# the area name shown on loading must be gone before a test jump (which, unlike a door, does not remove it)
+wait 200
+gen5-battles off
+item 4 10
+wait 40
+jump 3 180 777
+wait 18
+stillshot available-a
+wait 18
+stillshot available-b
+wait 18
+stillshot available-c
+wait 18
+stillshot available-d
+wait 18
+stillshot available-e
+until free timeout 3000
+wait 200
+wild 396 2
+until battle
+until command
+wait 60
+touch 128 178
+mash B touch 128 178 until free timeout 6000
+nuzlocke state
+wait 100
+jump 3 180 777
+wait 18
+stillshot limited-a
+wait 18
+stillshot limited-b
+wait 18
+stillshot limited-c
+wait 18
+stillshot limited-d
+wait 18
+stillshot limited-e
+until free timeout 3000
+wait 200
+nuzlocke hard
+wait 40
+jump 3 180 777
+wait 18
+stillshot missed-a
+wait 18
+stillshot missed-b
+wait 18
+stillshot missed-c
+wait 18
+stillshot missed-d
+wait 18
+stillshot missed-e
+until free timeout 3000
+wait 200
+nuzlocke normal
+wait 40
+wild 396 2
+until battle
+until command
+wait 60
+touch 40 178
+wait 90
+touch 192 55
+wait 60
+touch 192 30
+wait 60
+touch 104 174
+mash A until naming timeout 6000
+wait 30
+touch 160 118
+wait 10
+touch 216 70
+mash B until free timeout 6000
+nuzlocke state
+wait 200
+jump 3 180 777
+wait 18
+stillshot completed-a
+wait 18
+stillshot completed-b
+wait 18
+stillshot completed-c
+wait 18
+stillshot completed-d
+wait 18
+stillshot completed-e
+until free timeout 3000
+wait 200
+nuzlocke simple
+wait 40
+jump 3 180 777
+wait 18
+stillshot simple-a
+wait 18
+stillshot simple-b
+wait 18
+stillshot simple-c
+wait 18
+stillshot simple-d
+wait 18
+stillshot simple-e
+until free timeout 3000
+wait 200
+exit 0

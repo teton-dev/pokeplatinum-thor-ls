@@ -1,0 +1,14 @@
+# Gen 5 screens: "choose a Pokemon" in BW2's party list left with B: the list ends with index 7, which Platinum takes as
+# cancelled (Gen5Party_Exit reports 7 too). From the turtwig fixture. As gen5_party_select.txt, the test ends there.
+# Needs the BW2 import in the data folder.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_select_cancel.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+app party
+wait 300
+press B
+wait 200
+shot gen5-cancel
+exit 0

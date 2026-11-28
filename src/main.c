@@ -45,6 +45,7 @@
 #include "port/save_slots.h"
 #include "port/shiny_hunt.h"
 #include "port/soft_reset.h"
+#include "port/widescreen.h"
 #include "applications/title_screen.h"
 #include <simulator/sim_carts.h>
 #if defined(SDK_BUILD_LINUX) && !defined(SDK_BUILD_ANDROID)
@@ -274,6 +275,18 @@ static void RunApplication(void)
         }
     }
 }
+
+#ifdef SDK_PORT
+const ApplicationManager *Main_PortRunningApp(void)
+{
+    // The innermost application of the main one's chain (Prof. Rowan's introduction runs under the game start's)
+    const ApplicationManager *app = sApplication.currApplication;
+    while (app != NULL && app->child != NULL) {
+        app = app->child;
+    }
+    return app;
+}
+#endif
 
 void EnqueueApplication(FSOverlayID overlayID, const ApplicationManagerTemplate *template)
 {

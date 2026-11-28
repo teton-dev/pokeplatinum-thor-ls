@@ -34,13 +34,22 @@ android {
         }
         sinjohds {
             dimension 'app'
-            // Until its saves move into files/platinum (M5), SinjohDS installs beside Eterna rather than over it
-            applicationIdSuffix '.sinjohds'
-            // SinjohDS's own release number, shown in its pickers' corner (PickerLabels reads it back from the
-            // package): the one place it is written
+            // An ID of its own, kept for good (its updater installs over it): the owner's choice, 2026-11-27
+            applicationId 'app.sinjohds'
+            // SinjohDS's release number, "major.minor.patch": the one place it is written. Shown in its pickers'
+            // corner (PickerLabels), compared with the GitHub release's tag (AppUpdater)
             versionName '1.0.0'
+            // Android only installs an update with a higher code: major, minor and patch as two digits each, then
+            // two for a rebuild of the same version (SINJOHDS_BUILD)
+            def (major, minor, patch) = versionName.tokenize('.').collect { it.toInteger() }
+            versionCode major * 1000000 + minor * 10000 + patch * 100 + Integer.parseInt(System.getenv('SINJOHDS_BUILD') ?: '0')
         }
     }
+
+    // SinjohDS's releases are signed with a private key that is not in any repository: SINJOHDS_SIGNING names a
+    // properties file (storeFile, storePassword, keyAlias, keyPassword). Without it a SinjohDS release APK comes
+    // out unsigned, which can't be installed: never the public key below.
+    def sinjohdsSigning = System.getenv('SINJOHDS_SIGNING')
 
     signingConfigs {
         // A fixed key so every CI build can be installed over the previous one.
@@ -53,6 +62,25 @@ android {
             keyAlias 'pokeplatinum'
             keyPassword 'android'
         }
+        if (sinjohdsSigning) {
+            def key = new Properties()
+            file(sinjohdsSigning).withInputStream { key.load(it) }
+            release {
+                storeFile file(key.getProperty('storeFile'))
+                storePassword key.getProperty('storePassword')
+                keyAlias key.getProperty('keyAlias')
+                keyPassword key.getProperty('keyPassword')
+            }
+        }
+    }
+
+    productFlavors {
+        eterna.signingConfig signingConfigs.stable
+        if (sinjohdsSigning) {
+            sinjohds.signingConfig signingConfigs.release
+        } else {
+            logger.warn('SINJOHDS_SIGNING is not set: a SinjohDS release APK will be unsigned')
+        }
     }
 
     buildTypes {
@@ -60,7 +88,7 @@ android {
             signingConfig signingConfigs.stable
         }
         release {
-            signingConfig signingConfigs.stable
+            // Signed per flavour (above)
             minifyEnabled false
         }
     }

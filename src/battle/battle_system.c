@@ -69,6 +69,9 @@
 #include "trainer_info.h"
 #include "tv_segment.h"
 #include "unk_0202F1D4.h"
+#ifdef SDK_PORT
+#include "port/nuzlocke_mode.h"
+#endif
 
 static void BattleMessage_CheckSide(BattleSystem *battleSys, BattleMessage *battleMsg);
 static void BattleMessage_FillFormatBuffers(BattleSystem *battleSys, BattleMessage *battleMsg);
@@ -904,6 +907,12 @@ u8 BattleSystem_GetTextSpeed(BattleSystem *battleSys)
 
 int BattleSystem_GetBattleStyle(BattleSystem *battleSys)
 {
+#ifdef SDK_PORT
+    // Nuzlocke mode: always SET, whatever the save's option says (which is kept for when the mode is off)
+    if (NuzlockeMode_On()) {
+        return OPTIONS_BATTLE_STYLE_SET;
+    }
+#endif
     return Options_BattleStyle(battleSys->options);
 }
 

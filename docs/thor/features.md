@@ -302,6 +302,7 @@ running and the game does not see it as changed.
 
 ## Field moves without HMs
 
+Both games (HeartGold, SoulSilver and their hacks have Whirlpool where Platinum has Defog).
 On by default (*Settings > Gameplay > Field moves without HMs*). Once an HM is in your
 bag, and you have the badge the game asks for, its move works without teaching it to
 anyone: walk up to a tree, rock, boulder, rocky wall, water or waterfall and press A as

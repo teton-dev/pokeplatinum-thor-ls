@@ -1,0 +1,49 @@
+--- a/include/simulator/sim_settings.hpp
++++ b/include/simulator/sim_settings.hpp
+@@ -15,6 +15,10 @@
+ // name appends draw() to it instead.
+ void AddPage(const char *name, const char *summary, void (*draw)(), int order);
+ 
++// A game's own options about the view (Camera tilt): drawn on the Display page right after Widescreen, rather than at
++// the page's end as AddPage's appended draws are. Several calls draw in the order added.
++void AddDisplayViewOptions(void (*draw)());
++
+ // For a page with views of its own (an entry opened from a list, a picker): B was pressed
+ // and goes back a view in the page (rather than out of it). Call from the page's draw().
+ bool PageBack();
+--- a/libraries/sim/src/sim_settings.cpp
++++ b/libraries/sim/src/sim_settings.cpp
+@@ -46,6 +46,7 @@
+ 
+ std::vector<Page> sPages;
+ bool sPagesAdded = false;
++std::vector<void (*)()> sDisplayViewDraws; // AddDisplayViewOptions
+ bool sOpen = false;
+ int sPage = 0;          // the page shown
+ bool sShowList = true;  // narrow screens: the list of pages instead of a page
+@@ -420,6 +421,9 @@
+     config->widescreen = wide ? TRUE : FALSE;
+     SaveConfig();
+   }
++  for (void (*draw)() : sDisplayViewDraws) {
++    draw(); // the game's view options (AddDisplayViewOptions)
++  }
+ 
+ #ifndef SDK_BUILD_ANDROID
+   // Each window covers the monitor it's on; drag a window to another monitor first.
+@@ -732,6 +736,15 @@
+ 
+ } // namespace
+ 
++void AddDisplayViewOptions(void (*draw)()) {
++  for (void (*added)() : sDisplayViewDraws) {
++    if (added == draw) {
++      return; // (the game's pages may be added again)
++    }
++  }
++  sDisplayViewDraws.push_back(draw);
++}
++
+ void AddPage(const char *name, const char *summary, void (*draw)(), int order) {
+   for (Page &page : sPages) {
+     if (page.name == name) {

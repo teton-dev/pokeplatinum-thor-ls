@@ -1,0 +1,36 @@
+# Gen 5 screens: the bag's own GIVE picks the Pokemon in BW2's party list. From the turtwig fixture: X > BAG, the
+# Medicine pocket's Potion, GIVE: BW2's list (mode 2, pick a Pokemon) gives it to Turtwig and Platinum's bag comes back.
+# The log: held 0 and 3 Potions before, held 17 and 2 Potions after. Needs the BW2 import in the data folder.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_bag_give.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+item 17 3
+party
+press X
+wait 40
+press DOWN
+wait 20
+press A
+wait 300
+press RIGHT
+wait 60
+press A
+wait 60
+shot item-menu
+press DOWN
+wait 20
+press A
+wait 300
+shot gen5-pick
+press A
+wait 300
+shot gen5-given
+press A
+wait 300
+shot bag-again
+mash B for 300
+wait 120
+party
+exit 0

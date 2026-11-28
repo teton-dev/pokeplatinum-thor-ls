@@ -1,0 +1,25 @@
+# Gen 5 screens: a field move used from BW2's party list runs as from Platinum's own. From the turtwig fixture: Turtwig
+# taught Sweet Scent (230, needs no badge); X > POKEMON, its menu's SWEET SCENT. The log: the list ends with BW2's
+# result 19 and Platinum's start menu runs the move (the shots: the list's menu, then the field's Sweet Scent).
+# Needs the BW2 import in the data folder.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_sweet_scent.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+teach 230 2
+press X
+wait 40
+press A
+wait 300
+press A
+wait 90
+press DOWN
+wait 10
+shot menu
+press A
+wait 300
+shot used
+wait 300
+shot after
+exit 0

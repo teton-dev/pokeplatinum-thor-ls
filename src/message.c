@@ -7,6 +7,16 @@
 #include "narc.h"
 #include "string_gf.h"
 
+#ifdef SDK_PORT
+// Pokémon names in normal case: applied to the messages that become displayed text (the String reads); the u16-array
+// reads (MessageBank_Get, MessageBank_GetFromNARC) stay raw, since the game saves what they return (species names as
+// nicknames, box names)
+#include "port/text_case.h"
+#define PORT_TEXT_CASE(str, len) TextCase_Apply((str), (len))
+#else
+#define PORT_TEXT_CASE(str, len)
+#endif
+
 #define KEY_START 596947
 #define KEY_INC   18749
 
@@ -105,6 +115,7 @@ void MessageBank_GetString(const MessageBank *bank, u32 entryID, String *string)
         if (cstr) {
             MI_CpuCopy16(EntryOffsetAddress(bank, entry.offset), cstr, size);
             DecodeString(cstr, entry.length, entryID, bank->seed);
+            PORT_TEXT_CASE(cstr, entry.length);
 
             String_CopyNumChars(string, cstr, entry.length);
 
@@ -129,6 +140,7 @@ String *MessageBank_GetNewString(const MessageBank *bank, u32 entryID, u32 heapI
         if (cstr) {
             MI_CpuCopy16(EntryOffsetAddress(bank, entry.offset), cstr, size);
             DecodeString(cstr, entry.length, entryID, bank->seed);
+            PORT_TEXT_CASE(cstr, entry.length);
 
             String *string = String_Init(entry.length, heapID);
             if (string) {
@@ -171,6 +183,7 @@ void MessageBank_GetStringFromHandle(NARC *narc, u32 bankID, u32 entryID, u32 he
         if (cstr) {
             NARC_ReadFromMember(narc, bankID, entry.offset, size, cstr);
             DecodeString(cstr, entry.length, entryID, bank.seed);
+            PORT_TEXT_CASE(cstr, entry.length);
 
             String_CopyNumChars(string, cstr, entry.length);
 
@@ -217,6 +230,7 @@ String *MessageBank_GetNewStringFromHandle(NARC *narc, u32 bankID, u32 entryID, 
             if (cstr) {
                 NARC_ReadFromMember(narc, bankID, entry.offset, size, cstr);
                 DecodeString(cstr, entry.length, entryID, bank.seed);
+                PORT_TEXT_CASE(cstr, entry.length);
 
                 String_CopyNumChars(string, cstr, entry.length);
 

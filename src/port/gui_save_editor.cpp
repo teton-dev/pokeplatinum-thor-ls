@@ -15,8 +15,10 @@
 #include <vector>
 
 #include "port/gear_data.h"
+#include "port/nuzlocke_mode.h"
 #include "port/save_editor.h"
 #include "port/save_slots.h"
+#include "port/training_rules.h"
 
 void SaveEditor_Draw();
 
@@ -379,8 +381,7 @@ void ExportPk4(SaveEdRef ref, const SaveEdMon &mon)
 
 void DrawHome()
 {
-    Note("Changes go straight into the game you're playing. Save in the game to keep them; reset without "
-         "saving to undo them.");
+    Note("Changes apply to the running game. Save in game to keep them, or reset to undo.");
     ShowStatus();
     const PartyData &party = Party();
     std::string partyText = Format("%d Pokemon. Level, nature, IVs, EVs, moves, item, shiny...", party.count);
@@ -389,34 +390,33 @@ void DrawHome()
         Go(View::Party, 0);
     }
     Want(1);
-    if (Button("PC boxes", "Edit the Pokemon in your boxes the same way")) {
+    if (Button("PC boxes", "Edit boxed Pokemon")) {
         Go(View::Boxes, 1);
     }
     Want(2);
-    if (Button("Give a Pokemon", "Any species at any level, with the nature you want, shiny or not")) {
+    if (Button("Give a Pokemon", "Any species, level, nature, shiny or not")) {
         sGive.item = 0;
         Go(View::Give, 2);
     }
     Want(3);
-    if (Button("Bag", "Add items, change how many you have")) {
+    if (Button("Bag", "Add items or change amounts")) {
         Go(View::Bag, 3);
     }
     Want(4);
-    if (Button("Trainer", "Money, Battle Points, badges, play time, National Pokedex")) {
+    if (Button("Trainer", "Money, BP, badges, play time, National Pokedex")) {
         Go(View::Trainer, 4);
     }
     Want(5);
-    if (Button("Legendary events", "The Mystery Gift events: Darkrai, Shaymin, Arceus and Rotom's forms")) {
+    if (Button("Legendary events", "Darkrai, Shaymin, Arceus, Rotom")) {
         Go(View::Events, 5);
     }
     Want(6);
-    if (Button("Import a .pk4", "A Pokemon file from PKHeX or another save: to the party, or the PC when it's full",
+    if (Button("Import a .pk4", "To your party, or the PC if full",
             false, SIM_Files_IsBusy() == FALSE)) {
         SIM_Files_PickToOpen("Import a Pokemon (.pk4)", ".pk4,.pkm,.*", OnPk4Picked, nullptr);
     }
     Want(7);
-    if (Button("Trade box", "Trade between your save slots: send Pokemon here from one slot, take them in another. "
-            "Trading evolves the ones it should.")) {
+    if (Button("Trade box", "Trade between save slots, trade evolutions included.")) {
         Go(View::TradeBox, 7);
     }
 }
@@ -426,8 +426,7 @@ void DrawHome()
 void DrawTradeBox()
 {
     ShowStatus();
-    Note("Send Pokemon from a Pokemon's page in Party or PC boxes. Taking one into another save slot than the one "
-         "that sent it trades it. Save in the game afterwards, in both slots, to keep the trade.");
+    Note("Send from a Pokemon's page; taking it in another slot trades it. Then save in both slots.");
     static SaveEdTradeEntry entries[SAVE_ED_TRADE_BOX_MAX];
     static int count = 0;
     static int gen = -1;
@@ -635,8 +634,7 @@ void DrawMon()
         std::string ability = Format("Ability: %s (its only one)", Gear_AbilityName(mon.ability));
         Note(ability.c_str());
     }
-    Note("Nature, shininess, gender and ability all come from the Pokemon's personality value: changing one picks "
-         "a new value that keeps the others.");
+    Note("Changing nature, shininess, gender or ability keeps the other three.");
     Want(5);
     if (Button("Held item###item", mon.item != 0 ? Gear_ItemName(mon.item) : "None")) {
         sPick = Pick::MonItem;
@@ -645,22 +643,28 @@ void DrawMon()
     }
     int friendship = mon.friendship;
     Want(6);
-    if (NumberField("Friendship", "255 is the most. Some Pokemon evolve when it's 220 or more.", &friendship, 0, 255)
+    if (NumberField("Friendship", "Max 255. Some evolve at 220 or more.", &friendship, 0, 255)
         && SaveEd_SetFriendship(sMon, friendship)) {
         Changed();
     }
 
+    // No EVs and Fixed IVs (Settings > Gameplay) set the save's IVs and EVs: shown, not editable
+    const bool ivsEVsEditable = TrainingRules_LocksIVsEVs() == FALSE;
     Section("IVs (0 to 31)");
+    if (!ivsEVsEditable) {
+        Note(PORT_SAVE_EDITOR_IVS_EVS_LOCKED);
+    }
     for (int s = 0; s < SAVE_ED_STATS; s++) {
         int iv = mon.ivs[s];
         std::string label = Format("%s##iv", kStatNames[s]);
         Want(10 + s);
-        if (NumberField(label.c_str(), nullptr, &iv, 0, SAVE_ED_MAX_IV) && SaveEd_SetIV(sMon, (SaveEdStat)s, iv)) {
+        if (NumberField(label.c_str(), nullptr, &iv, 0, SAVE_ED_MAX_IV, ivsEVsEditable)
+            && SaveEd_SetIV(sMon, (SaveEdStat)s, iv)) {
             Changed();
         }
     }
     Want(16);
-    if (Button("All IVs 31")) {
+    if (Button("All IVs 31", nullptr, false, ivsEVsEditable)) {
         for (int s = 0; s < SAVE_ED_STATS; s++) {
             SaveEd_SetIV(sMon, (SaveEdStat)s, SAVE_ED_MAX_IV);
         }
@@ -677,12 +681,13 @@ void DrawMon()
         int ev = mon.evs[s];
         std::string label = Format("%s##ev", kStatNames[s]);
         Want(20 + s);
-        if (NumberField(label.c_str(), nullptr, &ev, 0, SAVE_ED_MAX_EV) && SaveEd_SetEV(sMon, (SaveEdStat)s, ev)) {
+        if (NumberField(label.c_str(), nullptr, &ev, 0, SAVE_ED_MAX_EV, ivsEVsEditable)
+            && SaveEd_SetEV(sMon, (SaveEdStat)s, ev)) {
             Changed();
         }
     }
     Want(26);
-    if (Button("Clear the EVs")) {
+    if (Button("Clear the EVs", nullptr, false, ivsEVsEditable)) {
         for (int s = 0; s < SAVE_ED_STATS; s++) {
             SaveEd_SetEV(sMon, (SaveEdStat)s, 0);
         }
@@ -723,12 +728,11 @@ void DrawMon()
         }
     }
     Want(41);
-    if (Button("Export as .pk4", "A file PKHeX and other saves can read", false, SIM_Files_IsBusy() == FALSE)) {
+    if (Button("Export as .pk4", "For PKHeX and other saves", false, SIM_Files_IsBusy() == FALSE)) {
         ExportPk4(sMon, mon);
     }
     Want(42);
-    if (Button("Send to the trade box", "Take it out of this save, to take it in another save slot (Save editor > "
-            "Trade box)")) {
+    if (Button("Send to the trade box", "Leaves this save, to be taken in another slot")) {
         if (const char *error = SaveEd_SendToTradeBox(sMon)) {
             SetStatus(error, true);
         } else {
@@ -766,7 +770,9 @@ void DrawGive()
     }
     bool maxIVs = sGive.maxIVs != FALSE;
     Want(4);
-    if (Toggle("Perfect IVs", "All 31 (otherwise random, like a wild Pokemon)", &maxIVs)) {
+    const bool ivsFree = TrainingRules_LocksIVsEVs() == FALSE; // Fixed IVs, No EVs: the save's rules give them
+    if (Toggle("Perfect IVs", ivsFree ? "All 31; otherwise random" : PORT_SAVE_EDITOR_IVS_EVS_LOCKED,
+            &maxIVs, ivsFree)) {
         sGive.maxIVs = maxIVs;
     }
     Want(5);
@@ -795,7 +801,7 @@ void DrawGive()
         }
     }
     ShowStatus();
-    Note("It's caught here in a Poke Ball, with you as its trainer, and the Pokedex counts it as caught.");
+    Note("It arrives as your own catch (Poke Ball, in the Pokedex).");
 }
 
 // --- Bag -------------------------------------------------------------------------------
@@ -888,7 +894,7 @@ void DrawTrainer()
             Changed();
         }
     }
-    Note("Badges let you use the HMs outside battle and make traded Pokemon obey you.");
+    Note("Badges allow HMs in the field and make traded Pokemon obey.");
 
     Section("Play time");
     int hours = trainer.hours, minutes = trainer.minutes;
@@ -908,8 +914,7 @@ void DrawTrainer()
         Status("You have the National Pokedex.");
     } else {
         Want(30);
-        if (Button("Get the National Pokedex", "Professor Rowan gives it after you enter the Hall of Fame. With it, "
-                                               "Pokemon from outside Sinnoh start to appear.")) {
+        if (Button("Get the National Pokedex", "Normally after the Hall of Fame. Adds Pokemon from outside Sinnoh.")) {
             SaveEd_GiveNationalDex();
             Changed();
             SetStatus("You have the National Pokedex now.");
@@ -948,9 +953,7 @@ void DrawEvents()
             "Room your Rotom can change into its appliance forms." },
     };
 
-    Note("Nintendo gave these out by Mystery Gift. Starting one gives you its key item, just as the delivery man "
-         "in a Poke Mart would. The game checks when you arrive at the place: if you're already there, leave and "
-         "come back.");
+    Note("Former Mystery Gifts; starting one gives its key item. Already at the place? Leave and come back.");
     ShowStatus();
 
     static SaveEdEventState states[SAVE_ED_EVENTS];
@@ -1180,7 +1183,7 @@ void DrawNature()
             return;
         }
     }
-    Note("Rows: the stat it raises. Columns: the stat it lowers. Raising and lowering the same stat does nothing.");
+    Note("Rows raise, columns lower. The same stat: no effect.");
     if (sWantFocus == kFirst && current >= 0) {
         sWantFocus = current; // the pad's cursor starts on the nature it has
     }
@@ -1291,8 +1294,7 @@ void SaveEditor_Draw()
             sStatus.clear();
         }
         Panel("Not right now", why);
-        Note("The save editor changes your party and PC Pokemon, gives Pokemon and items, and edits money, badges "
-             "and the legendary Pokemon events.");
+        Note("Edits Pokemon, items, money, badges and legendary events.");
         return;
     }
 

@@ -50,6 +50,7 @@
 #include "constants/charcode.h"
 #include "../port/charcode_convert.h"
 #include "port/randomizer.h"
+#include "port/text_case.h"
 #endif
 
 #define NUM_STARTER_OPTIONS 3
@@ -1339,6 +1340,8 @@ static void SetRandomStarterText(Window *window, enum HeapID heapID, int positio
     text[length++] = 1;
     text[length++] = 0;
     CharCode_FromAscii("!\nWill you take this Pok\x01mon?", text + length, (int)NELEMS(text) - length);
+    // Pokémon names in normal case (the name above is the raw read)
+    TextCase_Apply(text, NELEMS(text));
 
     String *string = String_Init(NELEMS(text), heapID);
     String_CopyChars(string, text);

@@ -177,6 +177,10 @@ typedef struct Gen5Battle {
     // moves that always land one, and the wild Pokémon a ball can't catch (it is knocked back as a trainer does it,
     // with catchRefusedText: Unicode, 0xFFFE between lines, 0xFFFF after the last character)
     int levelCap;
+    // The training rules (port-common's port/training_rules.h): battle EXP times expMultiplier (Less Grinding: 2;
+    // 0 counts as 1) before the cap, and with noEVs the player's Pokémon gain no EVs
+    int expMultiplier;
+    int noEVs;
     int critGuard;
     int wildCatchRefused;
     int wild2CatchRefused;
@@ -312,6 +316,80 @@ typedef struct Gen5Summary {
 
 int Gen5_SummaryBegin(const Gen5Summary *summary, const char *gen5Dir);
 enum Gen5SummaryResult Gen5_SummaryEnd(Gen5Summary *summary);
+// Whether BW2 counts a move as an HM (the Summary won't let one be forgotten): Cut, Fly, Surf, Strength, Waterfall,
+// Dive. Any time, the library need not run
+int Gen5_MoveIsHM(unsigned move);
+
+// The party list (BW2's overlay 165, the party screen of "Gen 5 screens"): the player's party, to look at, reorder,
+// open a Pokémon's summary (run from inside it, as BW2's field does), take its held item or use a field move; or to
+// pick a Pokémon from. The Gen 4 game's bag stays the authority for items: the list's own bag is empty but for the
+// one item being given, so GIVE ends the list (GEN5_PARTY_GIVE_ITEM_REQUEST) for the game's bag to choose it, and
+// what the list did shows in heldAfter (the game moves items between its bag and its Pokémon from the difference).
+// Mail stays the game's: a party holding mail isn't handed to the list (gen5/game/gen5_party.c).
+// Gen5_PartyBegin, then the frame calls as for the Summary, then Gen5_PartyEnd. Game side: gen5/game/gen5_party.h.
+enum Gen5PartyMode {
+    GEN5_PARTY_FIELD, // From the start menu: look at the party, open a Pokémon's summary, switch two, items, field moves
+    GEN5_PARTY_SELECT, // Pick one Pokémon
+    GEN5_PARTY_GIVE_ITEM, // Pick the Pokémon to give `item` to (the bag's GIVE), then gives it
+    GEN5_PARTY_GIVE_FROM_BAG, // Give `item` to the Pokémon at cursor (the list's GIVE, back from the bag), then FIELD
+};
+
+enum Gen5PartyResult {
+    GEN5_PARTY_CANCEL,
+    GEN5_PARTY_PICKED,
+    GEN5_PARTY_FIELD_MOVE, // A field move was chosen for the Pokémon at picked
+    GEN5_PARTY_GIVE_ITEM_REQUEST, // The ITEM menu's GIVE: the player picks the item from the bag, for the Pokémon at picked
+    GEN5_PARTY_FAILED,
+};
+
+// The field moves as BW2's party list numbers them (its result minus POKELIST_RESULT_CUT; 13 and on are the port's,
+// gen5/patches/src/ov165/plist_sys.c.patch)
+enum Gen5FieldMove {
+    GEN5_FIELD_MOVE_CUT,
+    GEN5_FIELD_MOVE_SURF,
+    GEN5_FIELD_MOVE_WATERFALL,
+    GEN5_FIELD_MOVE_STRENGTH,
+    GEN5_FIELD_MOVE_FLY,
+    GEN5_FIELD_MOVE_FLASH,
+    GEN5_FIELD_MOVE_TELEPORT,
+    GEN5_FIELD_MOVE_DIG,
+    GEN5_FIELD_MOVE_SWEET_SCENT,
+    GEN5_FIELD_MOVE_CHATTER,
+    GEN5_FIELD_MOVE_DIVE, // BW2 only
+    GEN5_FIELD_MOVE_MILK_DRINK, // Done inside the list
+    GEN5_FIELD_MOVE_SOFTBOILED, // Done inside the list
+    GEN5_FIELD_MOVE_ROCK_SMASH,
+    GEN5_FIELD_MOVE_DEFOG,
+    GEN5_FIELD_MOVE_ROCK_CLIMB,
+    GEN5_FIELD_MOVE_WHIRLPOOL, // HGSS
+    GEN5_FIELD_MOVE_HEADBUTT, // HGSS
+    GEN5_FIELD_MOVE_COUNT,
+};
+
+// Whether the field move `kind` (enum Gen5FieldMove) can be used now: 0 yes, 1 not here, 2 a badge is missing, 3 not
+// with a partner, 4 already surfing (BW2's POKELIST_HM_CHECK_*)
+typedef int (*Gen5HMCheck)(int kind);
+
+typedef struct Gen5Party {
+    Gen5Player player;
+    Gen5Pokemon party[GEN5_PARTY_MAX];
+    int partyCount;
+    int mode; // enum Gen5PartyMode
+    int cursor; // The Pokémon the cursor starts on
+    Gen5HMCheck hmCheck; // For GEN5_PARTY_FIELD: the field moves' availability (NULL: none can be used)
+    unsigned short hmFree[GEN5_PARTY_MAX][4]; // Field moves lent to each Pokémon (HM-free: moves nobody knows), 0 none
+    unsigned item; // The item to give (GEN5_PARTY_GIVE_ITEM, GEN5_PARTY_GIVE_FROM_BAG), from the game's bag
+    // Out, each by the Pokémon's index in `party` as given: its held item and HP (Milk Drink, Softboiled) afterwards
+    unsigned heldAfter[GEN5_PARTY_MAX];
+    unsigned hpAfter[GEN5_PARTY_MAX];
+    int fieldMove; // Out: the field move chosen (enum Gen5FieldMove), or -1
+    int picked; // Out: the slot picked, in the new order
+    int order[GEN5_PARTY_MAX]; // Out: the new order, each slot's index in `party` as given (always a permutation)
+} Gen5Party;
+
+int Gen5_PartyBegin(const Gen5Party *party, const char *gen5Dir);
+// Ends the list. On GEN5_PARTY_FAILED the out fields leave the party as it was (identity order, items and HP unchanged)
+enum Gen5PartyResult Gen5_PartyEnd(Gen5Party *party);
 
 #ifdef __cplusplus
 }

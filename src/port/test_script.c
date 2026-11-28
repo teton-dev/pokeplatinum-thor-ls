@@ -30,10 +30,13 @@
 #include "applications/town_map/main.h"
 #include "item_use_functions.h"
 #include "unk_0203D1B8.h"
+#include "move_reminder_data.h"
+#include "field_transition.h"
 #include "enc_effects.h"
 #include "overlay005/daycare.h"
 #include "overlay005/encounter_effect.h"
 #include "bag.h"
+#include "constants/charcode.h"
 #include "constants/heap.h"
 #include "savedata.h"
 #include "party.h"
@@ -41,6 +44,7 @@
 #include "applications/pc_boxes/pokemon_storage_session.h"
 #include "pokemon.h"
 #include "savedata/save_table.h"
+#include "string_gf.h"
 #include "pokedex.h"
 #include "hardware_palette.h"
 #include "item_use_pokemon.h"
@@ -52,6 +56,8 @@ void SIM_Settings_Open(const char *page);
 BOOL SIM_Prj_CartWarning(const char *dir, char *text, int textSize);
 #include "port/nuzlocke_mode.h"
 #include "port/sim_config_prj.h"
+#include "port/training_rules.h"
+#include "port/training_rules_game.h"
 #ifdef GEN5_BATTLES
 #include "port/gen5_battle.h"
 #include "port/gen5_rom.h"
@@ -75,6 +81,61 @@ static BOOL HallOfFameTask(FieldTask *task)
     return TRUE;
 }
 
+// A field task that opens the Move Reminder or a move tutor as their script commands do (app reminder, app tutor),
+// then logs what it handed back and frees it, as the script's CheckLearned... command does
+static struct {
+    int slot;
+    u16 move; // 0: the Move Reminder; else a tutor teaching it
+} sTestReminder;
+
+static void LogReminderMoves(Pokemon *mon)
+{
+    printf("[test] app: moves %u %u %u %u\n", (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE1, NULL),
+        (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE2, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE3, NULL),
+        (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE4, NULL));
+}
+
+static BOOL MoveReminderTask(FieldTask *task)
+{
+    // As the script does it: FadeScreenOut, the menu, CheckLearned..., ReturnToField, FadeScreenIn
+    static MoveReminderData *sData;
+    FieldSystem *fieldSystem = FieldTask_GetFieldSystem(task);
+    int *state = FieldTask_GetState(task);
+    Pokemon *mon = Party_GetPokemonBySlotIndex(SaveData_GetParty(fieldSystem->saveData), sTestReminder.slot);
+    switch (*state) {
+    case 0:
+        LogReminderMoves(mon);
+        FieldTransition_FadeOut(task);
+        break;
+    case 1: {
+        u16 *moves;
+        if (sTestReminder.move == 0) {
+            moves = MoveReminderData_GetMoves(mon, HEAP_ID_FIELD3);
+        } else {
+            moves = Heap_Alloc(HEAP_ID_FIELD3, 2 * sizeof(u16));
+            moves[0] = sTestReminder.move;
+            moves[1] = LEVEL_UP_MOVESET_TERMINATOR;
+        }
+        sData = FieldSystem_OpenMoveReminderMenuForMon(fieldSystem, sTestReminder.move == 0, mon, moves);
+        break;
+    }
+    case 2:
+        if (FieldSystem_IsRunningApplication(fieldSystem)) {
+            return FALSE;
+        }
+        printf("[test] app: reminder ended: keepOldMove %u moveSlot %u\n", sData->keepOldMove, sData->moveSlot);
+        LogReminderMoves(mon);
+        MoveReminderData_Free(sData);
+        sData = NULL;
+        FieldTransition_StartMapAndFadeIn(task);
+        break;
+    default:
+        return TRUE;
+    }
+    (*state)++;
+    return FALSE;
+}
+
 enum TestOp {
     OP_PRESS,
     OP_HOLD,
@@ -91,6 +152,7 @@ enum TestOp {
     OP_GEN5_SETTING,
     OP_BATTLE_STYLE,
     OP_NUZLOCKE,
+    OP_TRAINING,
     OP_WILD,
     OP_JUMP,
     OP_FLY,
@@ -114,6 +176,7 @@ enum TestOp {
     OP_SHOT,
     OP_LOG,
     OP_SETTINGS,
+    OP_FAST_FORWARD,
     OP_CARTNAME,
     OP_EXIT,
 };
@@ -470,7 +533,17 @@ static BOOL ParseLine(char *text, int line, TestCommand *command)
         return TRUE;
     } else if (strcmp(words[0], "app") == 0 && count >= 2) {
         // app bag|journal|townmap|flymap|party: opens that application over the overworld, once the player is free (leave it
-        // with B, as the player would)
+        // with B, as the player would); app reminder SLOT: the Move Reminder for SLOT; app tutor SLOT MOVE: a move tutor
+        // teaching MOVE (both as their script commands open them; logged when they end)
+        if (count >= 3 && (strcmp(words[1], "reminder") == 0 || (strcmp(words[1], "tutor") == 0 && count >= 4))) {
+            command->op = OP_APP;
+            command->x = 10;
+            command->y = atoi(words[2]);
+            command->frames = strcmp(words[1], "tutor") == 0 ? atoi(words[3]) : 0;
+            command->condition = COND_FREE;
+            command->timeout = DEFAULT_TIMEOUT;
+            return command->frames >= 0;
+        }
         command->op = OP_APP;
         command->x = strcmp(words[1], "bag") == 0 ? 1 : strcmp(words[1], "journal") == 0 ? 2
             : strcmp(words[1], "townmap") == 0 ? 3 : strcmp(words[1], "flymap") == 0 ? 4 : strcmp(words[1], "party") == 0 ? 5 : strcmp(words[1], "summary") == 0 ? 6 : strcmp(words[1], "pc") == 0 ? 7 : strcmp(words[1], "party-field") == 0 ? 8 : strcmp(words[1], "party-give") == 0 ? 9 : 0;
@@ -571,6 +644,39 @@ static BOOL ParseLine(char *text, int line, TestCommand *command)
         }
         command->x = 20;
         return strcmp(words[1], "state") == 0;
+    } else if (strcmp(words[0], "training") == 0 && count >= 2) {
+        // The training rules (port/training_rules.h), as Settings > Gameplay and Challenges set them (the warning taken
+        // as accepted): training noevs on|off, training ivs off|0|15|31|adaptive (the save's), training cap
+        // off|standard|hard, training grind on|off (the settings'); training state logs them. Once the player is free
+        static const char *const kIVModes[] = { "off", "0", "15", "31", "adaptive" };
+        static const char *const kCaps[] = { "off", "standard", "hard" };
+        command->op = OP_TRAINING;
+        command->condition = COND_FREE;
+        command->timeout = DEFAULT_TIMEOUT;
+        if (strcmp(words[1], "state") == 0) {
+            command->x = 0;
+            return TRUE;
+        }
+        if (count < 3) {
+            return FALSE;
+        }
+        const BOOL on = strcmp(words[2], "on") == 0;
+        if (strcmp(words[1], "noevs") == 0 || strcmp(words[1], "grind") == 0) {
+            command->x = words[1][0] == 'n' ? 1 : 4;
+            command->y = on;
+            return on || strcmp(words[2], "off") == 0;
+        }
+        const BOOL ivs = strcmp(words[1], "ivs") == 0;
+        const char *const *names = ivs ? kIVModes : kCaps;
+        const int nameCount = ivs ? PORT_IV_MODE_COUNT : PORT_LEVEL_CAP_COUNT;
+        command->x = ivs ? 2 : 3;
+        for (int i = 0; i < nameCount; i++) {
+            if (strcmp(words[2], names[i]) == 0) {
+                command->y = i;
+                return ivs || strcmp(words[1], "cap") == 0;
+            }
+        }
+        return FALSE;
     } else if (strcmp(words[0], "gen5-import") == 0) {
         // Imports the Black 2 / White 2 ROM in POKEPLATINUM_GEN5_ROM, as the settings do, and waits for it
         command->op = OP_GEN5_IMPORT;
@@ -611,6 +717,12 @@ static BOOL ParseLine(char *text, int line, TestCommand *command)
         // cartname DIR: what the game picker calls the game extracted in DIR, and its warning (rom_patches.c)
         command->op = OP_CARTNAME;
         snprintf(command->text, sizeof(command->text), "%s", rest);
+        return TRUE;
+    } else if (strcmp(words[0], "fastforward") == 0 && count >= 2) {
+        // fastforward on|off: fast-forward switched on or off, as its button does (SIM_SetFastForward); the enhanced
+        // graphics are left out while it runs (libntr_fast_forward.patch)
+        command->op = OP_FAST_FORWARD;
+        command->frames = strcmp(words[1], "on") == 0;
         return TRUE;
     } else if (strcmp(words[0], "settings") == 0) {
         // settings [PAGE]: opens the settings (on PAGE), as the back button does. The game waits while they are
@@ -970,7 +1082,11 @@ static u16 Step(void)
             }
             FieldSystem *fieldSystem = DEBUG_GetFieldSystem();
             static ItemUseContext sItemUseCtx;
-            if (command->x == 1) {
+            if (command->x == 10) {
+                sTestReminder.slot = command->y;
+                sTestReminder.move = (u16)command->frames;
+                FieldSystem_CreateTask(fieldSystem, MoveReminderTask, NULL);
+            } else if (command->x == 1) {
                 FieldSystem_OpenBag(fieldSystem, &sItemUseCtx);
             } else if (command->x == 2) {
                 sub_0203D30C(fieldSystem, NULL);
@@ -1228,8 +1344,8 @@ static u16 Step(void)
             Party *party = SaveData_GetParty(save);
             for (int i = 0; i < Party_GetCurrentCount(party); i++) {
                 Pokemon *mon = Party_GetPokemonBySlotIndex(party, i);
-                printf("[test] party %d: species %u item %u level %u ball %u OT %u HP %u/%u nickname %u\n", i,
-                    (unsigned)Pokemon_GetValue(mon, MON_DATA_SPECIES, NULL),
+                printf("[test] party %d: species %u form %u item %u level %u ball %u OT %u HP %u/%u nickname %u\n", i,
+                    (unsigned)Pokemon_GetValue(mon, MON_DATA_SPECIES, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_FORM, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_HELD_ITEM, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_LEVEL, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_POKEBALL, NULL),
@@ -1242,16 +1358,41 @@ static u16 Step(void)
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_DEF_IV, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_SPEED_IV, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_SPATK_IV, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_SPDEF_IV, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_EXPERIENCE, NULL), NuzlockeMode_IsDead(mon) ? ", dead (Nuzlocke)" : "");
+                printf("[test] party %d: EVs %u/%u/%u/%u/%u/%u\n", i,
+                    (unsigned)Pokemon_GetValue(mon, MON_DATA_HP_EV, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_ATK_EV, NULL),
+                    (unsigned)Pokemon_GetValue(mon, MON_DATA_DEF_EV, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_SPEED_EV, NULL),
+                    (unsigned)Pokemon_GetValue(mon, MON_DATA_SPATK_EV, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_SPDEF_EV, NULL));
                 printf("[test] party %d: moves %u/%u %u/%u %u/%u %u/%u\n", i,
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE1, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE1_PP, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE2, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE2_PP, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE3, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE3_PP, NULL),
                     (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE4, NULL), (unsigned)Pokemon_GetValue(mon, MON_DATA_MOVE4_PP, NULL));
+                // The name as saved (the raw u16 read) and as shown (the String read; Pokémon names in normal case),
+                // letters only (others as '?')
+                charcode_t saved[MON_NAME_LEN + 1];
+                charcode_t shown[MON_NAME_LEN + 1];
+                String *shownString = String_Init(MON_NAME_LEN + 1, HEAP_ID_SYSTEM);
+                Pokemon_GetValue(mon, MON_DATA_NICKNAME, saved);
+                Pokemon_GetValue(mon, MON_DATA_NICKNAME_STRING, shownString);
+                String_ToChars(shownString, shown, NELEMS(shown));
+                String_Free(shownString);
+                char savedText[MON_NAME_LEN + 1], shownText[MON_NAME_LEN + 1];
+                for (int pass = 0; pass < 2; pass++) {
+                    const charcode_t *src = pass == 0 ? saved : shown;
+                    char *dst = pass == 0 ? savedText : shownText;
+                    int n = 0;
+                    for (; n < MON_NAME_LEN && src[n] != CHAR_EOS; n++) {
+                        const charcode_t c = src[n];
+                        dst[n] = c >= 0x12B && c <= 0x144 ? (char)('A' + c - 0x12B) : c >= 0x145 && c <= 0x15E ? (char)('a' + c - 0x145) : '?';
+                    }
+                    dst[n] = '\0';
+                }
+                printf("[test] party %d: name saved %s shown %s\n", i, savedText, shownText);
             }
             Bag *bag = SaveData_GetBag(save);
-            printf("[test] bag: %u Potions, %u Master Balls, %u Poke Balls\n", (unsigned)Bag_GetItemQuantity(bag, 17, HEAP_ID_APPLICATION),
+            printf("[test] bag: %u Potions, %u Master Balls, %u Poke Balls, %u TM09s\n", (unsigned)Bag_GetItemQuantity(bag, 17, HEAP_ID_APPLICATION),
                 (unsigned)Bag_GetItemQuantity(bag, 1, HEAP_ID_APPLICATION), (unsigned)Bag_GetItemQuantity(bag, 4,
-                HEAP_ID_APPLICATION));
+                HEAP_ID_APPLICATION), (unsigned)Bag_GetItemQuantity(bag, 336, HEAP_ID_APPLICATION));
             PCBoxes *boxes = SaveData_GetPCBoxes(save);
             for (u32 box = 0; box < MAX_PC_BOXES; box++) {
                 for (u32 slot = 0; slot < MAX_MONS_PER_BOX; slot++) {
@@ -1344,6 +1485,33 @@ static u16 Step(void)
             }
             Next();
             continue;
+        case OP_TRAINING: {
+            if (!ConditionMet(command)) {
+                if (TimedOut(elapsed, command->timeout, sTest.commandStartMs)) {
+                    Fail(command, "the player was never free");
+                }
+                return 0;
+            }
+            SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
+            NuzlockeModeView view;
+            NuzlockeMode_GetView(&view);
+            // The save's are applied by NuzlockeMode_Update, at the end of this frame
+            if (command->x == 1) {
+                TrainingRules_Request(command->y, view.ivMode);
+            } else if (command->x == 2) {
+                TrainingRules_Request(view.noEVs, command->y);
+            } else if (command->x == 3) {
+                config->levelCap = command->y;
+            } else if (command->x == 4) {
+                config->lessGrinding = command->y;
+            } else {
+                printf("[test] training: No EVs %s, Fixed IVs %d%s, level cap setting %d (cap %d), Less Grinding %s\n",
+                    TrainingRules_NoEVs() ? "on" : "off", TrainingRules_IVMode(), view.trainingLocked ? " (locked)" : "",
+                    config->levelCap, TrainingRules_LevelCap(), config->lessGrinding ? "on" : "off");
+            }
+            Next();
+            continue;
+        }
         case OP_SHOT:
             if (command->frames == 1) {
                 // stillshot: every frame is shown for three frames, then the game stops on the one just drawn for as long as
@@ -1389,6 +1557,11 @@ static u16 Step(void)
             Next();
             continue;
         }
+        case OP_FAST_FORWARD:
+            printf("[test] fastforward %s\n", command->frames ? "on" : "off");
+            SIM_SetFastForward(command->frames ? TRUE : FALSE);
+            Next();
+            continue;
         case OP_SETTINGS:
             printf("[test] settings %s\n", command->text);
             SIM_Settings_Open(command->text[0] != '\0' ? command->text : NULL);

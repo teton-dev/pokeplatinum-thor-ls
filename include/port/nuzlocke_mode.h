@@ -34,6 +34,9 @@ typedef struct NuzlockeModeView {
     u8 level;          // NuzlockeLevel
     BOOL critGuard;
     BOOL dropped;      // was a Nuzlocke and left it: can't be one again
+    BOOL noEVs;        // the save's training rules (port/training_rules.h)
+    u8 ivMode;         // PortIVMode
+    BOOL trainingLocked; // Normal or Hard: the training rules can't be changed
     BOOL storageError; // the record couldn't be written
 } NuzlockeModeView;
 
@@ -54,6 +57,15 @@ void NuzlockeMode_RequestLevel(int level); // OFF drops the run; ignored on a dr
 void NuzlockeMode_RequestCritGuard(BOOL on);
 
 const char *NuzlockeMode_LevelName(int level);
+
+// The save's training rules (port/training_rules.h: No EVs, Fixed IVs), kept in the same record as the mode but apart
+// from the run (a dropped save can still change them). Getters: game thread; Request: the GUI, applied on the game
+// thread, which then rewrites the player's Pokemon to fit (NuzlockeModeGame_ApplyTrainingRules). Ignored while
+// Nuzlocke mode Normal or Hard is on.
+BOOL TrainingRules_NoEVs(void);
+int TrainingRules_IVMode(void); // PortIVMode that applies: OFF while Normal or Hard is on (its IVs of 15 win)
+BOOL TrainingRules_LocksIVsEVs(void); // an option is on: the save editor's IVs and EVs are locked
+void TrainingRules_Request(BOOL noEVs, int ivMode);
 
 // The catch rule (Normal and Hard, once the save has had Poke Balls), both engines. An area is a location name.
 // The first wild encounter in an area decides its species: caught, the area is used up; missed (fled, fainted,

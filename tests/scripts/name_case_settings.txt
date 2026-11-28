@@ -1,0 +1,13 @@
+# Settings > Gameplay > Pokemon names in normal case through the native settings' recorder (libntr_native_menus.patch):
+# the page's JSON and the page list in the log ("[native-settings] ..."), the toggle turned on by a scripted event, then
+# the party logged with its names shown in normal case. From turtwig, with:
+#   SIM_NATIVE_SETTINGS=1 SIM_NATIVE_SETTINGS_EVENTS='toggle @Pokemon names in normal case 1|list|close'
+# Without SIM_NATIVE_SETTINGS the shot is the ImGui page.
+mash A until free
+give 122 5
+settings Gameplay
+wait 60
+stillshot gameplay
+wait 60
+party
+exit 0

@@ -104,7 +104,8 @@ last game played are done, "Add a game" from the launcher is not.)*
 
 ## Package ID and existing saves
 
-**Decided by the owner (2026-11-26): SinjohDS ships as an update of `app.eterna`**, with the SinjohDS label and icon.
+**Changed 2026-11-27 (releases.md): SinjohDS ships as its own app, `app.sinjohds`, with a private key.** Earlier,
+**decided by the owner (2026-11-26): SinjohDS ships as an update of `app.eterna`**, with the SinjohDS label and icon.
 
 - Eterna's saves stay in place and are moved into `files/platinum/` on first run.
 - Version codes continue Eterna's (`91000NN` locally, `9100000 + run` in Actions) and must stay above them.

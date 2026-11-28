@@ -1,0 +1,8 @@
+# Camera tilt (Settings > Display > Camera): Jubilife City with the camera standard, then lower. From turtwig, once with
+# -ConfigPrj 'CameraTilt=0' and once with 'CameraTilt=2': the second shows more of the town ahead (north), less behind.
+mash A until free
+jump 3 180 777
+until free timeout 3000
+wait 40
+shot jubilife
+exit 0

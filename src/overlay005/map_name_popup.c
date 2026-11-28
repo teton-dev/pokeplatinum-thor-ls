@@ -19,6 +19,12 @@
 #include "sys_task_manager.h"
 #include "text.h"
 
+#ifdef SDK_PORT
+#include "../port/charcode_convert.h"
+#include "font.h"
+#include "port/nuzlocke_toast.h"
+#endif
+
 #define POPUP_WIDTH_TILES  17
 #define POPUP_HEIGHT_TILES 5
 #define POPUP_SIZE_TILES   (POPUP_WIDTH_TILES * POPUP_HEIGHT_TILES)
@@ -38,6 +44,57 @@ static void SysTask_MapNamePopUpWindow(SysTask *task, void *data);
 static void MapNamePopUp_DrawWindowFrame(MapNamePopUp *mapPopUp, s32 strWidth);
 static void MapNamePopUp_StartSlideOut(MapNamePopUp *mapPopUp);
 static void MapNamePopUp_PrintMapName(MapNamePopUp *mapPopUp, const String *string);
+
+#ifdef SDK_PORT
+// Nuzlocke mode: the area's catch status in a second toast at the top right (port/nuzlocke_toast.h), in the free right
+// part of this window, so it slides with the name's
+#define PORT_TOAST_PLTT 9 // the signpost's palette: it loads its own each time, and the pop-up is gone by then
+#define PORT_TOAST_TOP  4 // level with the name's box
+#define PORT_TOAST_H    34
+
+static int PortToastTextWidth(const char *text, void *context)
+{
+    charcode_t chars[24];
+    CharCode_FromAscii(text, chars, 24);
+    String_CopyChars(context, chars);
+    return Font_CalcStringWidth(FONT_SYSTEM, context, 0);
+}
+
+// After the name is printed (printing copies the window, which puts its own palette back on all its tiles)
+static void PortDrawNuzlockeToast(MapNamePopUp *mapPopUp)
+{
+    static NuzlockeToast sToast;
+    String *string = String_Init(24, HEAP_ID_FIELD1);
+
+    if (NuzlockeToast_Build(&sToast, (u16)mapPopUp->entryID, PORT_TOAST_TOP, PORT_TOAST_H, PortToastTextWidth, string)) {
+        const int left = NUZLOCKE_TOAST_TILE_X * 8;
+        for (int y = 0; y < NUZLOCKE_TOAST_HEIGHT; y++) {
+            for (int x = 0, end; x < NUZLOCKE_TOAST_WIDTH; x = end) {
+                const u8 color = sToast.pixels[y][x];
+                for (end = x + 1; end < NUZLOCKE_TOAST_WIDTH && sToast.pixels[y][end] == color; end++) {
+                }
+                if (color != 0) {
+                    Window_FillRectWithColor(&mapPopUp->window, color, left + x, y, end - x, 1);
+                }
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            const NuzlockeToastText *word = &sToast.words[i];
+            PortToastTextWidth(word->text, string);
+            Text_AddPrinterWithParamsAndColor(&mapPopUp->window, FONT_SYSTEM, string, left + word->x, word->y,
+                TEXT_SPEED_NO_TRANSFER, TEXT_COLOR(word->color, NUZLOCKE_TOAST_SHADOW_COLOR, 0), NULL);
+        }
+        Window_CopyToVRAM(&mapPopUp->window);
+        Bg_ChangeTilemapRectPalette(mapPopUp->bgConfig, BG_LAYER_MAIN_3, NUZLOCKE_TOAST_TILE_X, 0, NUZLOCKE_TOAST_WIDTH / 8,
+            NUZLOCKE_TOAST_HEIGHT / 8, PORT_TOAST_PLTT);
+        Bg_CopyTilemapBufferToVRAM(mapPopUp->bgConfig, BG_LAYER_MAIN_3);
+        DC_FlushRange(sToast.palette, sizeof(sToast.palette));
+        GX_LoadBGPltt(sToast.palette, PLTT_OFFSET(PORT_TOAST_PLTT), sizeof(sToast.palette));
+    }
+
+    String_Free(string);
+}
+#endif
 
 static void MapNamePopUp_LoadPalette(void *src, u16 size, u16 offset)
 {
@@ -164,6 +221,9 @@ static void SysTask_MapNamePopUpWindow(SysTask *task, void *data)
 
                 MapNamePopUp_DrawWindowFrame(mapPopUp, strWidth);
                 MapNamePopUp_PrintMapName(mapPopUp, mapPopUp->string);
+#ifdef SDK_PORT
+                PortDrawNuzlockeToast(mapPopUp);
+#endif
                 mapPopUp->state = MAP_NAME_POPUP_STATE_SLIDE_IN;
             } else {
                 MapNamePopUp_Hide(mapPopUp);
@@ -232,6 +292,9 @@ void MapNamePopUp_Show(MapNamePopUp *mapPopUp, s32 mapLabelTextID, s32 mapLabelW
 
         MapNamePopUp_DrawWindowFrame(mapPopUp, strWidth);
         MapNamePopUp_PrintMapName(mapPopUp, mapPopUp->string);
+#ifdef SDK_PORT
+        PortDrawNuzlockeToast(mapPopUp);
+#endif
     } else {
         switch (mapPopUp->state) {
         case MAP_NAME_POPUP_STATE_SLIDE_IN:

@@ -1,0 +1,31 @@
+# The Move Reminder teaching a move (test command app reminder; see move_reminder.txt), Gen 5 screens off: from the
+# turtwig fixture, a level 20 Chimchar in slot 1 (Ember 52, Taunt 269, Fury Swipes 154, Flame Wheel 172) learns
+# Scratch (10) in place of Ember through Platinum's Summary: A on Scratch, A twice through the messages, YES (A) to
+# "Delete a move?", A on Ember, YES (A) to forgetting it. The log: keepOldMove 0, moves 10 269 154 172.
+# gen5_reminder_teach.txt does the same through BW2's Summary.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/move_reminder_teach.txt -From turtwig
+mash A until free
+give 390 20
+wait 30
+app reminder 1
+wait 300
+press A
+wait 120
+press A
+wait 200
+press A
+wait 200
+stillshot teach-ask
+press A
+wait 400
+stillshot teach-summary
+press A
+wait 120
+stillshot teach-forget-ask
+press A
+wait 400
+mash A until free timeout 3000
+wait 60
+stillshot teach-back
+exit 0

@@ -1,0 +1,42 @@
+# Gen 5 screens with two Pokemon: ITEM > MOVE in BW2's party list moves Turtwig's Potion to Bidoof, the bag untouched.
+# From the turtwig fixture with a Bidoof (399) given: before, Turtwig holds 17 and Bidoof nothing, 1 Potion in the bag;
+# after, Turtwig nothing, Bidoof 17, still 1 Potion. Needs the BW2 import in the data folder.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_party_move_item.txt -From turtwig
+gen5-screens on
+mash A until free
+wait 30
+give 399 5
+item 17 1
+hold 17
+party
+press X
+wait 40
+press A
+wait 300
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 90
+shot move-pick
+press RIGHT
+wait 20
+press A
+wait 200
+shot moved
+press A
+wait 120
+mash B for 200
+wait 120
+party
+exit 0

@@ -11,7 +11,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.ColorStateList;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -19,12 +21,14 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.hardware.display.DisplayManager;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.provider.OpenableColumns;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.TypedValue;
@@ -41,6 +45,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -82,6 +87,15 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
     private static final int STATUS_BAR = 0x8C0B0D11;
     private static final int STATUS_TEXT_DP = 18;
     private static final int SWITCH_ON = 0xFF8FD9B6;
+    private static final int ADD_GAME = 0xFF2E7D32;
+    private static final String PREF_UPDATE_CHECK = "updateCheck";
+    private static final String PREF_UPDATE_LAST = "updateLast";
+    private static final String PREF_UPDATE_SKIP = "updateSkip";
+    private static final String PREF_UPDATE_FOUND = "updateFound";
+    /** The automatic check asks GitHub at most this often. */
+    private static final long UPDATE_EVERY_MS = 6L * 3600 * 1000;
+    private static final int REQUEST_ROM_FOLDER = 1;
+    private static final int REQUEST_ROM_FILE = 2;
     /** A game starts this long after it is chosen even if the cart's seating never reports back. */
     private static final int SEAT_TIMEOUT_MS = 1200;
     /** A process just ended is given this long to be gone, so that the game starts in a new one. */
@@ -141,13 +155,15 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
         }
     }
 
-    /** A place the D-pad stops at: a game's line, or one of the two switches under the games. */
+    /** A place the D-pad stops at: a game's line, a switch or "Add a game" under them, or an engine to add to. */
     private static final class Row {
         final Game game;
         final String option;
         final View view;
         /** An option's switch (null for a game). */
         final Switch toggle;
+        /** What choosing the line does, for the lines that are neither a game nor a preference (else null). */
+        Runnable action;
 
         Row(Game game, String option, View view, Switch toggle) {
             this.game = game;
@@ -180,6 +196,11 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
     private int selected;
     /** The game last pointed at (the line pointed at may be an option). */
     private Game pointed;
+    /** What the list shows in place of the games, or null. */
+    private PickerPage page;
+    private boolean checking;
+    /** The kind of ROM the file picker is open for. */
+    private SetupPage.Kind choosing;
 
     // The list's views, wherever it is shown (lower screen, or this window with one screen)
     private LinearLayout listColumn;
@@ -214,7 +235,9 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
         // Straight into the game played last, unless the player came here to choose (the settings' "Cartridges")
         Game last = lastGame();
         boolean choosing = getIntent() != null && getIntent().getBooleanExtra(PlatinumActivity.EXTRA_CARTRIDGES, false);
-        if (preferences.getBoolean(PREF_AUTO_START, false) && !choosing && last != null && last.cart != null) {
+        if (preferences.getBoolean(PREF_AUTO_START, false) && !choosing && last != null && last.cart != null
+                && !updateWaiting()) {
+            checkForUpdates(false); // for the next start
             start(last);
             return;
         }
@@ -223,6 +246,9 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
             gameFolders[i] = engineFolder(ENGINES[i]);
         }
         font = GameFont.load(gameFolders);
+        if (nothingAdded()) {
+            page = new SetupPage(this, true);
+        }
         showGames(last);
         moveToMainDisplay();
     }
@@ -256,6 +282,7 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
             showBattery(battery);
         }
         showClock();
+        checkForUpdates(false);
     }
 
     @Override
@@ -669,6 +696,11 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
         }
         Context context = listColumn.getContext();
         listColumn.removeAllViews();
+        if (page != null) {
+            page.fill(new PageList(context));
+            showSelection();
+            return;
+        }
         for (Game game : shown) {
             addRow(new Row(game, null, gameButton(context, game), null), rows.isEmpty() ? 0 : 14);
         }
@@ -681,8 +713,301 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
         listColumn.addView(options, optionsParams);
         addOption(options, PREF_SHOW_ALL, "Show all games");
         addOption(options, PREF_AUTO_START, "Auto-start last game");
+        addButton(context, "Setup", OPTION, TEXT, () -> open(new SetupPage(this, false)));
+        addButton(context, "+  Add a game", ADD_GAME, Color.WHITE, () -> open(new AddPage()));
         showOptions();
         showSelection();
+    }
+
+    private void addButton(Context context, String words, int color, int textColor, Runnable chosen) {
+        Row row = new Row(null, null, wideButton(context, words, color, textColor), null);
+        row.action = chosen;
+        addRow(row, 14);
+    }
+
+    private Button wideButton(Context context, String words, int color, int textColor) {
+        Button button = new Button(context);
+        button.setAllCaps(false);
+        button.setText(words);
+        button.setTextColor(textColor);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        int pad = dp(context, 14);
+        button.setPadding(pad, pad, pad, pad);
+        button.setBackground(rowBackground(context, color));
+        button.setFocusable(false);
+        return button;
+    }
+
+    // --- pages ------------------------------------------------------------------------------------
+
+    private void open(PickerPage next) {
+        page = next;
+        selected = 0;
+        fillList();
+    }
+
+    /** The page's contents again, the pointed-at line kept. */
+    void refresh() {
+        if (!isDestroyed()) {
+            fillList();
+        }
+    }
+
+    void closePage() {
+        page = null;
+        opened = null; // the games are read again: a page may have added one
+        loadGames();
+        showGames(lastGame());
+    }
+
+    /** A page's lines, as rows of the list. */
+    private final class PageList implements PickerPage.Lines {
+        private final Context context;
+
+        PageList(Context context) {
+            this.context = context;
+        }
+
+        private void words(String words, int sp) {
+            TextView view = new TextView(context);
+            view.setText(words);
+            view.setTextColor(TEXT);
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+            view.setPadding(0, 0, 0, dp(context, 12));
+            listColumn.addView(view);
+        }
+
+        @Override
+        public void heading(String words) {
+            words(words, 20);
+        }
+
+        @Override
+        public void text(String words) {
+            words(words, 15);
+        }
+
+        @Override
+        public void button(String words, int color, boolean enabled, Runnable chosen) {
+            Button button = wideButton(context, words, color == 0 ? OPTION : color, TEXT);
+            button.setAlpha(enabled ? 1f : 0.5f);
+            Row row = new Row(null, null, button, null);
+            row.action = enabled ? chosen : () -> { };
+            addRow(row, 10);
+        }
+
+        @Override
+        public void toggle(String words, boolean on, Runnable flip) {
+            LinearLayout line = new LinearLayout(context);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            int pad = dp(context, 14);
+            line.setPadding(pad, dp(context, 10), pad, dp(context, 10));
+            line.setBackground(rowBackground(context, OPTION));
+            TextView label = new TextView(context);
+            label.setText(words);
+            label.setTextColor(TEXT);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            line.addView(label, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            Switch toggle = new Switch(new ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault));
+            toggle.setClickable(false);
+            toggle.setFocusable(false);
+            toggle.setChecked(on);
+            line.addView(toggle);
+            Row row = new Row(null, null, line, null);
+            row.action = flip;
+            addRow(row, 10);
+        }
+    }
+
+    /** "Add a game": which engine's it is (a ROM or a hack of that game). */
+    private final class AddPage implements PickerPage {
+        @Override
+        public void fill(PickerPage.Lines list) {
+            list.heading("Add a game to");
+            list.text("A ROM hack (.xdelta patch) or another ROM of that game.");
+            list.button("Platinum", 0, true, () -> addGame(ENGINES[0], SetupPage.Kind.PLATINUM));
+            list.button("HeartGold", 0, true, () -> addGame(ENGINES[1], SetupPage.Kind.HEARTGOLD));
+            list.button("SoulSilver", 0, true, () -> addGame(ENGINES[1], SetupPage.Kind.SOULSILVER));
+        }
+
+        @Override
+        public boolean back() {
+            return true;
+        }
+    }
+
+    // --- setup ------------------------------------------------------------------------------------
+
+    private boolean nothingAdded() {
+        for (Engine engine : ENGINES) {
+            File folder = engineFolder(engine);
+            if (!GameCart.list(folder).isEmpty() || new File(folder, PlatinumActivity.SETUP_ROM).isFile()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    File engineFolder(Class<? extends PlatinumActivity> activity) {
+        return PlatinumActivity.engineDataDirectory(this, activity);
+    }
+
+    SharedPreferences preferences() {
+        return preferences;
+    }
+
+    void setupDone() {
+        closePage();
+    }
+
+    void pickRomFolder() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(SetupPage.FOLDER_GRANT | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startPicker(pick, REQUEST_ROM_FOLDER);
+    }
+
+    void pickRomFile(SetupPage.Kind kind) {
+        choosing = kind;
+        // .nds has no registered MIME type, so every file is offered
+        startPicker(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), REQUEST_ROM_FILE);
+    }
+
+    private void startPicker(Intent pick, int request) {
+        try {
+            startActivityForResult(pick, request);
+        } catch (ActivityNotFoundException e) {
+            Log.e(TAG, "No document picker available", e);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (uri == null || !(page instanceof SetupPage)) {
+            return;
+        }
+        SetupPage setup = (SetupPage) page;
+        try {
+            if (request == REQUEST_ROM_FOLDER) {
+                getContentResolver().takePersistableUriPermission(uri, SetupPage.FOLDER_GRANT);
+                RomFolder.set(this, uri);
+                setup.scan();
+                refresh();
+            } else if (request == REQUEST_ROM_FILE && choosing != null) {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                setup.chosen(choosing, uri, fileName(uri));
+            }
+        } catch (SecurityException e) {
+            Log.e(TAG, "No lasting access to " + uri, e);
+        }
+    }
+
+    private String fileName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) {
+                return cursor.getString(0);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "No name for " + uri, e);
+        }
+        return "game.nds";
+    }
+
+    // --- updates ----------------------------------------------------------------------------------
+
+    boolean updateChecks() {
+        return preferences.getBoolean(PREF_UPDATE_CHECK, true);
+    }
+
+    void flipUpdateChecks() {
+        preferences.edit().putBoolean(PREF_UPDATE_CHECK, !updateChecks()).apply();
+        refresh();
+    }
+
+    void checkForUpdatesNow() {
+        checkForUpdates(true);
+    }
+
+    void skipUpdate(String tag) {
+        preferences.edit().putString(PREF_UPDATE_SKIP, tag).remove(PREF_UPDATE_FOUND).apply();
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
+
+    /** An earlier check found a newer release the player hasn't skipped. */
+    private boolean updateWaiting() {
+        String found = preferences.getString(PREF_UPDATE_FOUND, "");
+        return updateChecks() && AppUpdater.isNewer(found, version())
+            && !found.equals(preferences.getString(PREF_UPDATE_SKIP, ""));
+    }
+
+    /**
+     * Asks GitHub for a newer release: by hand always, saying what it found; else when checks are on and the last was
+     * a while ago (or one is waiting to be shown), silent unless there is something new.
+     */
+    private void checkForUpdates(boolean manual) {
+        long now = System.currentTimeMillis();
+        if (checking || (!manual && (!updateChecks() || nothingAdded()
+                || (!updateWaiting() && now - preferences.getLong(PREF_UPDATE_LAST, 0) < UPDATE_EVERY_MS)))) {
+            return;
+        }
+        checking = true;
+        preferences.edit().putLong(PREF_UPDATE_LAST, now).apply();
+        if (manual) {
+            Toast.makeText(this, "Checking for updates...", Toast.LENGTH_SHORT).show();
+        }
+        String current = version();
+        new Thread(() -> {
+            AppUpdater.Release release = null;
+            String error = null;
+            try {
+                release = AppUpdater.fetchLatest();
+            } catch (IOException | RuntimeException e) {
+                error = String.valueOf(e.getMessage());
+            }
+            AppUpdater.Release found = release;
+            String problem = error;
+            handler.post(() -> {
+                checking = false;
+                boolean newer = found != null && AppUpdater.isNewer(found.tag, current);
+                if (newer) {
+                    preferences.edit().putString(PREF_UPDATE_FOUND, found.tag).apply();
+                } else if (found != null) {
+                    preferences.edit().remove(PREF_UPDATE_FOUND).apply();
+                }
+                if (isDestroyed() || isFinishing() || starting) {
+                    return;
+                }
+                if (newer && (manual || !found.tag.equals(preferences.getString(PREF_UPDATE_SKIP, "")))) {
+                    // Not over the first-time setup: it shows once that is done
+                    if (manual || page == null) {
+                        open(new UpdatePage(this, found, current));
+                    }
+                } else if (manual) {
+                    Toast.makeText(this, problem != null ? "Update check failed: " + problem
+                        : "SinjohDS " + current + " is up to date", Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "UpdateCheck").start();
+    }
+
+    /** Whether an engine's process is up (installing an update would close its game). */
+    boolean gameRunning() {
+        for (Engine engine : ENGINES) {
+            if (processId(getPackageName() + engine.processSuffix) != -1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void addRow(Row row, int gapDp) {
@@ -739,7 +1064,8 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
         String note;
         if (game.cart == null) {
             title = game.engine.title;
-            note = "No game yet: start it to add your ROM";
+            note = new File(engineFolder(game.engine), PlatinumActivity.SETUP_ROM).isFile()
+                ? "Ready: start it to finish setting it up" : "No game yet: add one in Setup, or start it";
         } else if (game.official()) {
             title = game.cart.versionTitle();
             note = game.cart.baseVersion().isEmpty() ? "" : "Pokémon " + game.cart.baseVersion() + " Version";
@@ -844,7 +1170,11 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
                 return true;
             case KeyEvent.KEYCODE_BUTTON_B:
                 if (!down) {
-                    if (opened != null) {
+                    if (page != null) {
+                        if (page.back()) {
+                            closePage();
+                        }
+                    } else if (opened != null) {
                         // Back from a game's hacks to the games
                         Game parent = opened;
                         opened = null;
@@ -865,6 +1195,10 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
             return;
         }
         Row row = rows.get(selected);
+        if (row.action != null) {
+            row.action.run();
+            return;
+        }
         if (row.option != null) {
             preferences.edit().putBoolean(row.option, !preferences.getBoolean(row.option, false)).apply();
             if (PREF_SHOW_ALL.equals(row.option)) {
@@ -895,22 +1229,81 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
      */
     private void start(Game game) {
         starting = true;
-        preferences.edit().putString(PREF_LAST_ENGINE, game.engine.processSuffix).apply();
-        boolean ended = false;
-        for (Engine other : ENGINES) {
-            if (other != game.engine) {
-                ended |= endProcess(getPackageName() + other.processSuffix);
-            }
-        }
+        boolean ended = endOtherEngines(game.engine);
         if (game.cart != null) {
             File state = new File(engineFolder(game.engine), "carts.ini");
             boolean running = processId(getPackageName() + game.engine.processSuffix) != -1;
             if (!running || !game.id.equals(cartsValue(state, "Current", ""))) {
                 ended |= endProcess(getPackageName() + game.engine.processSuffix);
-                chooseCart(state, game.id);
+                chooseCart(state, game.id, false);
             }
         }
-        Intent intent = new Intent(this, game.engine.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        launch(game.engine, ended, cartStage != null);
+    }
+
+    /**
+     * Starts an engine on its "Add a game" screen (its process afresh, so that it reads the request). An engine with
+     * no game yet asks for its ROM as it starts, which is its way of adding one.
+     */
+    private void addGame(Engine engine, SetupPage.Kind kind) {
+        File folder = engineFolder(engine);
+        for (Game game : topGames) {
+            if (game.engine == engine && game.cart == null) {
+                start(game); // no game yet: its first start takes the ROM
+                return;
+            }
+        }
+        starting = true;
+        boolean ended = endOtherEngines(engine);
+        ended |= endProcess(getPackageName() + engine.processSuffix);
+        File state = new File(folder, "carts.ini");
+        chooseCart(state, cartsValue(state, "Current", ""), true);
+        Uri base = SetupPage.remembered(preferences, kind);
+        boolean endedEngine = ended;
+        Context context = getApplicationContext();
+        new Thread(() -> {
+            copyBaseRom(context, base, new File(folder, "imports/base"));
+            handler.post(() -> launch(engine, endedEngine, false));
+        }, "BaseRom").start();
+    }
+
+    /**
+     * Puts the player's base ROM where the engine's "Add a game" looks for it (libntr's OpenAdd), so that adding a
+     * hack takes only its patch. Without one the add screen asks for the ROM as it always has.
+     */
+    private static void copyBaseRom(Context context, Uri base, File folder) {
+        File[] old = folder.listFiles();
+        if (old != null) {
+            for (File file : old) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+        if (base == null) {
+            return;
+        }
+        try {
+            SetupPage.copy(context, base, new File(folder, "base.nds"));
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "The base ROM isn't readable any more: " + e);
+        }
+    }
+
+    /** Notes the engine as the last one started and ends the others' processes. True if there was one. */
+    private boolean endOtherEngines(Engine engine) {
+        preferences.edit().putString(PREF_LAST_ENGINE, engine.processSuffix).apply();
+        boolean ended = false;
+        for (Engine other : ENGINES) {
+            if (other != engine) {
+                ended |= endProcess(getPackageName() + other.processSuffix);
+            }
+        }
+        return ended;
+    }
+
+    /** Brings up an engine on the main display and closes the picker; seat: the chosen cart goes into the slot first. */
+    private void launch(Engine engine, boolean ended, boolean seat) {
+        Intent intent = new Intent(this, engine.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Bundle options = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
             ? ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
             : null;
@@ -923,7 +1316,7 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
                 finish();
             }
         };
-        if (cartStage != null && resumed) {
+        if (seat && resumed) {
             // The cart is pushed into the slot, then the game starts; and it starts anyway if the stage isn't drawing.
             // (The seating also gives a process just ended its moment to be gone.)
             cartStage.seat(launch);
@@ -953,10 +1346,10 @@ public class LauncherActivity extends Activity implements DisplayManager.Display
      * game, and its "Choose a game" skipped this once, as the player has just chosen here. The engine's "ask every
      * time" setting is kept as it was. The engine must not be running (it would write the file over).
      */
-    private static void chooseCart(File state, String id) {
+    private static void chooseCart(File state, String id, boolean add) {
         String ask = cartsValue(state, "AskAtLaunch", "1");
         String text = "[Carts]\nCurrent=" + id + "\nAskAtLaunch=" + ("0".equals(ask) ? "0" : "1")
-            + "\nSkipPickerOnce=1\nSoftReset=0\n";
+            + "\nSkipPickerOnce=1\nSoftReset=0\n" + (add ? "AddOnStart=1\n" : "");
         try (FileOutputStream out = new FileOutputStream(state)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {

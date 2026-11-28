@@ -1,0 +1,37 @@
+# Fast-forward leaves the enhanced graphics out and brings them back (libntr_fast_forward.patch): Canalave's canal with
+# its water and shadows before, during fast-forward (no effects; the game's own shadows back), Jubilife reached during
+# it, the first frames after it, and Jubilife reached without it to compare. From turtwig, with every enhanced setting:
+#
+#   tools\windows\test.ps1 -Script tests/scripts/fast_forward_enhanced.txt -From turtwig -Hour 13 -Config 'EnhancedGrading=true
+#       EnhancedShadows=true EnhancedHighlights=true EnhancedWater=true EnhancedAtmosphere=true EnhancedBloom=true EnhancedFog=true EnhancedLamps=true'
+#
+# The log says "Enhanced graphics: left out for fast-forward" and "... back after fast-forward"; back_1 must look like
+# normal_jubilife (the same effects; NPCs may have moved); ff_0 and back_0 (the frames right at each switch) must have one
+# kind of shadow or the other, never none. Run with -Hour 21 too: the lamps and glow come back the same way.
+mash A until free
+jump 33 50 730
+until free timeout 3000
+wait 40
+shot canal
+fastforward on
+shot ff_0
+wait 20
+shot ff_canal
+jump 3 180 777
+until free timeout 3000
+wait 40
+shot ff_jubilife
+fastforward off
+shot back_0
+wait 2
+shot back_1
+wait 40
+shot back_40
+jump 33 50 730
+until free timeout 3000
+wait 20
+jump 3 180 777
+until free timeout 3000
+wait 40
+shot normal_jubilife
+exit 0

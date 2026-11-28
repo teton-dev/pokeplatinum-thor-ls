@@ -1,0 +1,15 @@
+# The training rules' options through the native settings' recorder (libntr_native_menus.patch): the pages' JSON in the
+# log ("[native-settings] ..."), then the options set by scripted events, the warning accepted, and the result logged.
+# From turtwig, with SIM_NATIVE_SETTINGS=1 and the events
+#   choice @Fixed IVs 4|pair @Change them 1|toggle @No EVs 1|pair @Change them 1|toggle @Less Grinding 1|close
+# ("training state": No EVs on, Fixed IVs 4, Less Grinding on; the party's IVs 15 at most), and
+#   settings Challenges with  choice @Level cap 2|close  (LevelCap=2 in sim_config_prj.ini).
+# Without SIM_NATIVE_SETTINGS the shot is the ImGui page.
+mash A until free
+training state
+settings Gameplay
+wait 60
+stillshot gameplay
+training state
+party
+exit 0

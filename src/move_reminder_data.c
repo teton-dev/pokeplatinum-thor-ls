@@ -20,6 +20,11 @@ MoveReminderData *MoveReminderData_Alloc(enum HeapID heapID)
 
 void MoveReminderData_Free(MoveReminderData *data)
 {
+#ifdef SDK_PORT
+    if (data->moves != NULL) {
+        Heap_Free(data->moves);
+    }
+#endif
     Heap_Free(data);
 }
 

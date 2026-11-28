@@ -1,0 +1,32 @@
+# Widescreen's floating windows (docs/thor/dev/widescreen.md): in a Pokémon Center, the PC's menu (its first window),
+# then the start menu at the wide screen's right edge, the save window at its left edge with the Yes/No box (the check
+# is the shots). From turtwig, with widescreen on:
+#   TEST_CONFIG='SecondaryScreen=true Widescreen=true WindowWidth=768 WindowHeight=432'
+mash A until free
+dex
+jump 420 9 6
+until free timeout 3000
+script 2018
+wait 120
+stillshot pc-1
+press A
+wait 90
+stillshot pc-2
+mash B until free timeout 3000
+wait 30
+press X
+wait 30
+stillshot startmenu
+press DOWN
+press DOWN
+press DOWN
+press DOWN
+wait 10
+stillshot startmenu-save
+press A
+wait 60
+stillshot save-1
+wait 120
+stillshot save-2
+mash B until free timeout 3000
+exit 0

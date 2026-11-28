@@ -1,0 +1,32 @@
+# The training rules' per-save options (docs/thor/dev/training-rules.md): kept in the save's port record with Nuzlocke
+# mode's, and locked while Nuzlocke mode Normal or Hard is on. From turtwig. The checks are the "[test] training" lines
+# and the record ("Nuzlocke mode: ..., No EVs on, Fixed IVs 3 for save ..."):
+# - No EVs and 31 IVs are set and written to the record; the party's IVs are 31;
+# - with Nuzlocke mode Normal on, its IVs of 15 win: a Bidoof given then has 15s ("Fixed IVs 0 (locked)": none
+#   applies), and a change (Fixed IVs off) is refused: the record keeps 31 ("Fixed IVs 3");
+# - with Simple, it is allowed again (Fixed IVs 15).
+#
+#   tools\windows\test.ps1 -Script tests/scripts/training_rules_save.txt -From turtwig
+
+mash A until free
+gen5-battles off
+training noevs on
+wait 10
+training ivs 31
+wait 10
+training state
+party
+nuzlocke normal
+wait 30
+give 399 5
+party
+training ivs off
+wait 10
+training state
+nuzlocke simple
+wait 30
+training ivs 15
+wait 10
+training state
+party
+exit 0

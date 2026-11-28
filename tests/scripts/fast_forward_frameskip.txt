@@ -1,0 +1,7 @@
+# Fast-forward's frame skipping (libntr_fast_forward.patch), outside test mode so fast-forward paces itself: from the
+# start, fast-forward on for 1200 DS frames. Run with LIBNTR_TEST_MODE=0 LIBNTR_PERF_LOG=1 and, to act as a device whose
+# frames shown are slow, LIBNTR_FF_SHOW_COST_MS=20: the log's "fast-forward: a frame shown every 50 ms" and the perf
+# lines' "shown N/s vblanks M/s" (4x is 240 vblanks a second). Without the cost it stays at about 60 shown.
+fastforward on
+wait 1200
+exit 0

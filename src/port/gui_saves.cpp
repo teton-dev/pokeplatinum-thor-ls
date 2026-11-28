@@ -15,11 +15,23 @@
 #include "port/save_slots.h"
 #include "port/sim_config_prj.h"
 
+#ifdef GEN5_BATTLES
+#include "port/gen5_rom.h"
+#endif
+
 namespace SIM::GUI {
 
 // Drawn every frame, GUI open or not
 void PrjOverlay()
 {
+#ifdef GEN5_BATTLES
+    // ROMs the app's setup screen left are imported once the game is up
+    static int sFrame = 0;
+    if (sFrame < 121 && ++sFrame == 120) {
+        Gen5Rom_ImportPending();
+    }
+    // The import finishes (its self-check runs the Gen 5 code) when Settings is next open, or at the next start
+#endif
     float alpha = 0.0f;
     const char *notice = Autosave_GetNotice(&alpha);
     if (notice == nullptr) {

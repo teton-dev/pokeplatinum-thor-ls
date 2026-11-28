@@ -1,0 +1,36 @@
+# Pokémon names in normal case: the party menu's RENAME with the name the naming screen starts with kept (START at
+# once). The log's "party" lines: Turtwig still has no nickname and is saved as TURTWIG, with the option on or off.
+# From turtwig (party_rename.txt without the typing):
+#   tools/windows/test.ps1 -Script tests/scripts/name_case_rename_default.txt -From turtwig
+mash A until free
+wait 30
+press X
+wait 30
+# POKéMON is the first entry without the Pokédex
+press A
+wait 120
+press A
+wait 60
+shot rename-menu
+press DOWN
+wait 4
+press DOWN
+wait 4
+press DOWN
+wait 4
+press A
+until naming timeout 600
+wait 120
+shot rename-naming
+press START
+wait 10
+press A
+wait 300
+shot rename-party
+press B
+wait 120
+press B
+wait 60
+mash B until free timeout 600
+party
+exit 0

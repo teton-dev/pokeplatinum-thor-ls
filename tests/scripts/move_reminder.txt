@@ -1,0 +1,70 @@
+# The Move Reminder and a move tutor, as their script commands open them (ScrCmd_OpenMoveReminderMenu,
+# ScrCmd_OpenMoveTutorMenu; test command app reminder / app tutor), Gen 5 screens off. From the turtwig fixture, a
+# level 20 Chimchar in slot 1 (Ember, Taunt, Fury Swipes, Flame Wheel) whose forgotten Scratch and Leer the reminder
+# lists. Regression (2026-11-27): the menu read its move list after the script command had freed it. The reminder
+# opens on its list (reminder-open), B quits it (keepOldMove 1, moves unchanged), the field comes back
+# (reminder-back); the same for Flamethrower's tutor. Then a level 60 Chimchar in slot 2, with more forgotten moves
+# than the list's rows: DOWN six times and back (scroll-down, scroll-up), B quits.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/move_reminder.txt -From turtwig
+mash A until free
+give 390 20
+wait 30
+app reminder 1
+wait 300
+stillshot reminder-open
+press B
+wait 120
+stillshot reminder-quit
+press A
+wait 120
+mash A until free timeout 3000
+wait 60
+stillshot reminder-back
+app tutor 1 53
+wait 300
+stillshot tutor-open
+press B
+wait 120
+press A
+wait 120
+mash A until free timeout 3000
+wait 60
+stillshot tutor-back
+give 390 60
+wait 30
+app reminder 2
+wait 300
+press DOWN
+wait 20
+press DOWN
+wait 20
+press DOWN
+wait 20
+press DOWN
+wait 20
+press DOWN
+wait 20
+press DOWN
+wait 30
+stillshot scroll-down
+press UP
+wait 20
+press UP
+wait 20
+press UP
+wait 20
+press UP
+wait 20
+press UP
+wait 20
+press UP
+wait 30
+stillshot scroll-up
+press B
+wait 120
+press A
+wait 120
+mash A until free timeout 3000
+wait 60
+exit 0
