@@ -131,7 +131,7 @@ last game played are done, "Add a game" from the launcher is not.)*
   `libntr_wide_edge_bg0`), **uncommitted**; only a one-room smoke test on Windows then. Outdoors, widescreen, a
   Gen 5 battle and the Android build of Goldenrod with them are unchecked, as is why `libntr_3d_premultiplied` and
   `wide_subtop_bgs` had been Eterna-only. Goldenrod's activity has `unstickDisplays` since M1; its libntr
-  lacks `libntr_enhanced_duo.patch`'s `nativeLog` (Java catches the missing method, so those log lines go to logcat only).
+  has had `libntr_enhanced_duo.patch` (with `nativeLog`) since 2026-11-27 (before, HGSS ran without the Duo fixes).
 - `libntrdwc_android.patch` differs (Goldenrod has an extra `nonport.c` hunk; 2026-11-26). Each library links its
   own, so it doesn't block the merge.
 - port-common: same pin; Goldenrod adds `port-common_gear_option.patch`.

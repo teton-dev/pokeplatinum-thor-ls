@@ -6,7 +6,7 @@
 #   tools\windows\test.ps1 -Script tests/scripts/x.txt [-From fixture] [-Data dir] [-Config 'K=v K=v'] [-ConfigPrj 'K=v']
 #                          [-Scale 1] [-Hour 16] [-Env @{SIM_SUNSHADOW_DEBUG='1'}] [-Limit 600] [-Name tag] [-Repo dir]
 # -Config is libntr's [General] settings (TEST_CONFIG), -ConfigPrj the game's (TEST_CONFIG_PRJ), -Hour
-# POKEPLATINUM_ENHANCED_HOUR, -Scale the internal resolution (1 unless asked: the shots get large)
+# POKEPLATINUM_ENHANCED_HOUR and the game's clock (LIBNTR_TEST_HOUR), -Scale the internal resolution (1 unless asked: the shots get large)
 param(
     [string]$Repo = '',
     [Parameter(Mandatory)] [string]$Script,
@@ -100,6 +100,8 @@ $psi.EnvironmentVariables['LIBNTR_TEST_MODE'] = '1'
 $psi.EnvironmentVariables['POKEPLATINUM_TEST_SCRIPT'] = $scriptPath
 $psi.EnvironmentVariables['SDL_AUDIODRIVER'] = 'dummy'
 $psi.EnvironmentVariables['POKEPLATINUM_ENHANCED_HOUR'] = $Hour
+# The game's own clock starts at that hour too (libntr's RTC): HGSS's own day and night colours follow the clock
+$psi.EnvironmentVariables['LIBNTR_TEST_HOUR'] = $Hour
 # The game writes each shot itself, from the frame it presents (libntr_test_shot.patch): NAME.png here
 $psi.EnvironmentVariables['POKEPLATINUM_TEST_SHOTS'] = $shots
 $gen5Rom = Join-Path $ThorDev 'PKMNB2.nds'

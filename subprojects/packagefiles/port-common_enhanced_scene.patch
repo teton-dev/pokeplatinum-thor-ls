@@ -141,7 +141,7 @@
 +#endif // PORT_COMMON_PORT_ENHANCED_SCENE_H
 --- /dev/null
 +++ b/src/enhanced_scene.c
-@@ -0,0 +1,731 @@
+@@ -0,0 +1,737 @@
 +// Enhanced graphics, the game-neutral part of the game side: see include/port/enhanced_scene.h
 +#include "port/enhanced_scene.h"
 +
@@ -166,13 +166,16 @@
 +} LightKey;
 +
 +// The light at each hour, between which it is blended by the minute. Gentle: the games' own area light already
-+// darkens the night and warms the evening, so this is a grade on top of it, not a replacement.
++// darkens the night and warms the evening, so this is a grade on top of it, not a replacement. Morning and day are a
++// little warm (the owner's ask, 2026-11-27: neutral daylight over the air's blue haze read cold and white), the morning
++// more than midday
 +static const LightKey sKeys[] = {
 +    { 0, 175, 190, 235, 70 },
 +    { 5, 185, 195, 235, 60 },
-+    { 7, 255, 228, 205, 30 },
-+    { 9, 255, 255, 255, 0 },
-+    { 16, 255, 255, 255, 0 },
++    { 7, 255, 224, 196, 30 },
++    { 9, 255, 240, 220, 0 },
++    { 12, 255, 247, 234, 0 },
++    { 16, 255, 243, 226, 0 },
 +    { 18, 255, 214, 176, 35 },
 +    { 20, 190, 180, 215, 55 },
 +    { 22, 175, 190, 235, 70 },
@@ -180,7 +183,9 @@
 +};
 +
 +// The air by the hour: the haze's colour and its share at the top of the screen, and how brightly the glowing parts
-+// (lamps, lit windows) shine: the luminance they must pass and how strongly they glow
++// (lamps, lit windows) shine: the luminance they must pass and how strongly they glow. By day the haze is thin and a
++// soft grey-blue rather than near-white: a fifth of a pale sky colour over the top of the screen whitened the picture
++// (2026-11-27)
 +typedef struct {
 +    int hour;
 +    float hazeR, hazeG, hazeB, haze;
@@ -190,9 +195,9 @@
 +static const AirKey sAir[] = {
 +    { 0, 0.30f, 0.38f, 0.60f, 0.28f, 0.70f, 0.80f },
 +    { 5, 0.30f, 0.38f, 0.60f, 0.28f, 0.70f, 0.80f },
-+    { 7, 0.95f, 0.70f, 0.55f, 0.30f, 0.90f, 0.35f },
-+    { 9, 0.75f, 0.85f, 0.97f, 0.20f, 0.97f, 0.12f },
-+    { 16, 0.78f, 0.86f, 0.97f, 0.20f, 0.97f, 0.12f },
++    { 7, 0.95f, 0.70f, 0.55f, 0.24f, 0.90f, 0.35f },
++    { 9, 0.74f, 0.76f, 0.80f, 0.12f, 0.97f, 0.12f },
++    { 16, 0.74f, 0.76f, 0.82f, 0.12f, 0.97f, 0.12f },
 +    { 18, 1.00f, 0.66f, 0.45f, 0.32f, 0.92f, 0.35f },
 +    { 20, 0.35f, 0.38f, 0.62f, 0.28f, 0.72f, 0.75f },
 +    { 24, 0.30f, 0.38f, 0.60f, 0.28f, 0.70f, 0.80f },
@@ -575,9 +580,10 @@
 +
 +BOOL EnhancedScene_WantsOffScreenCasters(void)
 +{
-+    // The sun's shadows of things off the screen reach onto it (the water's planar mirror, SIM_WATER_METHOD=planar, would
-+    // show them too, but the default flip doesn't use them: not worth their cost for it)
-+    return sSunShadows;
++    // The sun's shadows of things off the screen reach onto it, and the baked water reflections (SIM_WATER_METHOD=baked)
++    // hold what stands just past the screen's edges (the water's planar mirror would show them too, but the default flip
++    // doesn't use them: not worth their cost for it)
++    return sSunShadows || SIM_EnhancedWaterBaked();
 +}
 +
 +BOOL EnhancedScene_NearView(const VecFx32 *position)

@@ -1,0 +1,696 @@
+--- a/include/simulator/sim.h
++++ b/include/simulator/sim.h
+@@ -244,6 +244,9 @@
+ // much shows at the shore (0: none, and nothing is done for the mask).
+ void SIM_SetPolygonTag(u8 tag);
+ void SIM_SetEnhancedWater(u8 strength);
++// Whether the water uses the baked reflections (SIM_WATER_METHOD=baked): the game then draws the props just off the screen
++// too, as for the sun shadows, so they are in the bake
++BOOL SIM_EnhancedWaterBaked(void);
+ // How a wide scene is made, asked for with SIM_SetWidescreenScene (every frame too).
+ // scale3D: the game leaves its projection 4:3 and libntr narrows the 3D instead, keeping
+ // its shapes and showing more at the sides (2D-positioned 3D sprites, say); the game's own
+--- a/include/simulator/sim_shaders.hpp
++++ b/include/simulator/sim_shaders.hpp
+@@ -20,6 +20,8 @@
+ extern const char * G3SunShadowReceiveFragmentShader;
+ extern const char * G3WaterMirrorVertexShader;
+ extern const char * G3WaterMirrorFragmentShader;
++extern const char * G3WaterBakeVertexShader;
++extern const char * G3WaterBakeFragmentShader;
+ extern const char * G3SunShadowCleanFragmentShader;
+ extern const char * G3HighlightFragmentShader;
+ extern const char * G3HighlightApplyFragmentShader;
+--- a/libraries/sim/src/g3_handler.cpp
++++ b/libraries/sim/src/g3_handler.cpp
+@@ -1809,8 +1809,19 @@
+     return s_spriteRectsFull ? -1 : (int)s_spriteRectCount;
+ }
+ 
++// The water's triangles this frame, whole (clip x, y and w in view units, 3 floats a vertex), for the baked reflections
++#define G3SIM_WATER_TRI_MAX_FLOATS (12000 * 9)
++static std::vector<float> s_waterTris;
++
++extern "C" u32 G3SIM_TakeWaterTris(const float **verts)
++{
++    *verts = s_waterTris.data();
++    return (u32)(s_waterTris.size() / 3);
++}
++
+ extern "C" void G3SIM_ResetCasters(void)
+ {
++    s_waterTris.clear();
+     s_spriteRectCount = 0;
+     s_spriteRectsFull = false;
+     s_lampPointCount = 0;
+@@ -1987,6 +1998,23 @@
+             }
+         }
+     }
++
++    // The water's polygons (the mask, SIM_SetPolygonTag) kept whole too, before clipping, for the baked reflections: the
++    // water off the screen (and the shore beyond it) belongs in the bake as much as what is shown
++    if(s_polygonTag == 1 && SIM_GetConfigPtr()->enhancedWater && !s_SIM_useWBuffer) {
++        bool front = true;
++        for(int i=0; i < numVerts; i++) {
++            front &= clip[i].pos[3] > 0;
++        }
++        for(int i=1; front && i + 1 < numVerts && s_waterTris.size() + 9 <= G3SIM_WATER_TRI_MAX_FLOATS; i++) {
++            const int corner[3] = {0, i, i + 1};
++            for(int c=0; c < 3; c++) {
++                s_waterTris.push_back((float)clip[corner[c]].pos[0] / 4096.0f);
++                s_waterTris.push_back((float)clip[corner[c]].pos[1] / 4096.0f);
++                s_waterTris.push_back((float)clip[corner[c]].pos[3] / 4096.0f);
++            }
++        }
++    }
+ 
+     // Clipped in clip space: what is left has -w <= x, y, z <= w, so W >= 0 and the divide below stays on screen
+     numVerts = ClipVertices(clip, numVerts, TRUE);
+--- a/libraries/sim/src/sim_main.cpp
++++ b/libraries/sim/src/sim_main.cpp
+@@ -973,10 +973,28 @@
+ // mirrors what stands above a pond's far shore, and walking south slid that off the screen: the reflection went out).
+ // The 3D framebuffer is that much taller; the screen's rows and everything reading them are as they were
+ static int sBandRows = 0;
++// The water's method: the flip about the far shore on the screen (the default), the baked reflections
++// (SIM_WATER_METHOD=baked, or on Android adb shell setprop debug.eterna.watermethod baked, looked up about once a
++// second), or the planar mirror (SIM_WATER_METHOD=planar)
++static bool BakedWater() {
++  static bool sBaked = getenv("SIM_WATER_METHOD") != nullptr && strcmp(getenv("SIM_WATER_METHOD"), "baked") == 0;
++#ifdef SDK_BUILD_ANDROID
++  static int sPropAge = 0;
++  if (sPropAge-- <= 0) {
++    sPropAge = 60;
++    char value[PROP_VALUE_MAX] = "";
++    __system_property_get("debug.eterna.watermethod", value);
++    if (value[0] != '\0') {
++      sBaked = strcmp(value, "baked") == 0;
++    }
++  }
++#endif
++  return sBaked;
++}
+ static int BandRowsWanted() {
+-  // SIM_WATER_BAND=0: none (to compare)
++  // SIM_WATER_BAND=0: none (to compare). Not with the baked reflections: the bake holds what is past the screen's edge
+   static const bool sNoBand = getenv("SIM_WATER_BAND") != nullptr && getenv("SIM_WATER_BAND")[0] == '0';
+-  return (s_SIM_config.enhancedWater && s_SIM_config.antiAliasing <= 1 && !sNoBand) ? 40 : 0;
++  return (s_SIM_config.enhancedWater && s_SIM_config.antiAliasing <= 1 && !sNoBand && !BakedWater()) ? 40 : 0;
+ }
+ static int sFboWidth = SIM_NDS_SCREEN_WIDTH;    // the 3D framebuffer's
+ 
+@@ -2998,6 +3016,247 @@
+ }
+ 
+ extern "C" float G3SIM_SunShearX(void);
++extern "C" u32 G3SIM_TakeWaterTris(const float **verts);
++
++// The baked reflections (SIM_WATER_METHOD=baked; g3_water_bake_*.glsl, read by g3_water_apply_fragment.glsl). Both games
++// send every frame the land and buildings of all the loaded map (12000 to 23000 triangles over 1100 to 1400 units, far
++// past the screen) and the water's tiles around the player: the bake draws them into an orthographic copy of the view
++// fixed to the world (axes the camera's, origin the world's), a texel about a DS pixel at the water, with the water's mask
++// over it and each water texel's distance to the shore up it. It is made again only when the window moves, the camera
++// turns or zooms, the water's tiles change (the player walked on), or every four seconds (the game's light by the hour,
++// animated scenery); every other frame the water only looks it up. What is reflected doesn't have to be on the screen.
++constexpr int kBakeSize = 1024;
++static GLuint sBakeProgram = 0, sBakeFbo = 0, sBakeMaskFbo = 0, sBakeOffsetFbo = 0, sBakeSceneTex = 0, sBakeMaskTex = 0,
++              sBakeOffsetTex = 0, sBakeDepth = 0, sBakeVao = 0, sBakeVbo = 0;
++static bool sBakeValid = false;
++static float sBakeWindow[3];   // the corner (view units from the world's origin) and view units per texel
++static float sBakeCamera[3];   // the world's up in view space it was made with
++static u32 sBakeWaterKey = 0;  // the water's tiles it was made with (their count and box, coarse)
++static int sBakeAge = 0;       // frames drawn since it was made
++static int sBakeCount = 0;     // bakes made (for the log)
++
++static bool G3WaterBake() {
++  const float m00 = sEnhancedCamera[0], m11 = sEnhancedCamera[1];
++  const float *waterVerts = nullptr;
++  const u32 waterCount = G3SIM_TakeWaterTris(&waterVerts);
++  if (!sEnhancedCameraSet || !sWorldOriginSet || m00 == 0.0f || m11 == 0.0f || waterCount < 3) {
++    return false;
++  }
++  // The water's box in the bake's coordinates (view x and y from the world's origin), and its mean distance
++  float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f}, meanDist = 0.0f;
++  for (u32 i = 0; i < waterCount; i++) {
++    const float *v = &waterVerts[i * 3];
++    const float a = v[0] / m00 - sWorldOrigin[0], b = v[1] / m11 - sWorldOrigin[1];
++    lo[0] = a < lo[0] ? a : lo[0];
++    hi[0] = a > hi[0] ? a : hi[0];
++    lo[1] = b < lo[1] ? b : lo[1];
++    hi[1] = b > hi[1] ? b : hi[1];
++    meanDist += v[2];
++  }
++  meanDist /= (float)waterCount;
++  // A texel about a DS pixel at the water (a pixel is d / (128 m00) view units across), in steps of a quarter octave so
++  // walking about doesn't change it (it only moves with a zoom)
++  // (kept while within a third of an octave: the water's mean distance moves as it moves on the screen, and a value near a
++  // step's edge flipped it between two sizes, a new bake each time)
++  const float raw = meanDist / (128.0f * m00);
++  float texel = exp2f(floorf(log2f(raw > 0.01f ? raw : 0.01f) * 4.0f + 0.5f) / 4.0f);
++  if (sBakeValid && fabsf(log2f((raw > 0.01f ? raw : 0.01f) / sBakeWindow[2])) < 0.33f) {
++    texel = sBakeWindow[2];
++  }
++  // What it must hold: the water, the shore's reach above it (twice 40 texels: the mirror's) and the lean's and ripple's
++  // reach either side
++  const float need[4] = {lo[0] - 44.0f * texel, lo[1] - 2.0f * texel, hi[0] + 44.0f * texel, hi[1] + 84.0f * texel};
++  const float span = kBakeSize * texel;
++  // The zoom (m00, m11) doesn't count: the bake holds view positions (clip / m), the same at any zoom, and only the
++  // texel follows it (above). A camera that zooms (HGSS's, leaving a house) rebaked every frame of it
++  const bool sameCamera = sBakeValid && fabsf(sBakeCamera[0] - sEnhancedCamera[4]) < 1e-3f &&
++                          fabsf(sBakeCamera[1] - sEnhancedCamera[5]) < 1e-3f &&
++                          fabsf(sBakeCamera[2] - sEnhancedCamera[6]) < 1e-3f && sBakeWindow[2] == texel;
++  const bool inside = sameCamera && need[0] >= sBakeWindow[0] && need[1] >= sBakeWindow[1] &&
++                      need[2] <= sBakeWindow[0] + span && need[3] <= sBakeWindow[1] + span;
++  // The water's tiles, coarsely (a tile is 16 units: the box to 8, and how many triangles)
++  const u32 key = waterCount * 2654435761u ^ ((u32)(s32)floorf(lo[0] / 8.0f) * 40503u) ^
++                  ((u32)(s32)floorf(lo[1] / 8.0f) * 9973u) ^ ((u32)(s32)floorf(hi[0] / 8.0f) * 7919u) ^
++                  ((u32)(s32)floorf(hi[1] / 8.0f) * 104729u);
++  sBakeAge++;
++  if (inside && key == sBakeWaterKey && sBakeAge < 240) {
++    return true;
++  }
++  if (!inside) {
++    // A new window: on a grid fixed to the world (64 texels), around the water, so the same place keeps the same texel
++    const float grid = 64.0f * texel;
++    sBakeWindow[0] = floorf(((need[0] + need[2]) * 0.5f - span * 0.5f) / grid) * grid;
++    sBakeWindow[1] = floorf(((need[1] + need[3]) * 0.5f - span * 0.5f) / grid) * grid;
++    sBakeWindow[2] = texel;
++  }
++  sBakeCamera[0] = sEnhancedCamera[4];
++  sBakeCamera[1] = sEnhancedCamera[5];
++  sBakeCamera[2] = sEnhancedCamera[6];
++  sBakeWaterKey = key;
++  const int ageWas = sBakeAge; // (for the log)
++  sBakeAge = 0;
++
++  if (sBakeProgram == 0) {
++    GLuint vertex, fragment;
++    GLenum glErrCode; // (for the compile and link macros)
++    GLint status;
++    GLint logSize = 0;
++    GLchar *errorBuf;
++    std::string vsrc = SIM::PrepareShaderSource(SIM::G3WaterBakeVertexShader);
++    std::string fsrc = SIM::PrepareShaderSource(SIM::G3WaterBakeFragmentShader);
++    const char *vptr = vsrc.c_str(), *fptr = fsrc.c_str();
++    sBakeProgram = glCreateProgram();
++    CompileVertexShader(vertex, vptr);
++    CompileFragmentShader(fragment, fptr);
++    LinkShader(sBakeProgram, vertex, fragment);
++    glGenVertexArrays(1, &sBakeVao);
++    glGenBuffers(1, &sBakeVbo);
++    glBindVertexArray(sBakeVao);
++    glBindBuffer(GL_ARRAY_BUFFER, sBakeVbo);
++    const GLsizei stride = G3SIM_CASTER_STRIDE * sizeof(float);
++    glEnableVertexAttribArray(0);
++    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void *)0);
++    glEnableVertexAttribArray(1);
++    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void *)(3 * sizeof(float)));
++    glEnableVertexAttribArray(2);
++    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void *)(5 * sizeof(float)));
++    sBakeSceneTex = WaterTexture(GL_RGBA8, kBakeSize, kBakeSize, GL_RGBA);
++    sBakeMaskTex = WaterTexture(GL_R8, kBakeSize, kBakeSize, GL_RED);
++    sBakeOffsetTex = WaterTexture(GL_R8, kBakeSize, kBakeSize, GL_RED);
++    glGenRenderbuffers(1, &sBakeDepth);
++    glBindRenderbuffer(GL_RENDERBUFFER, sBakeDepth);
++    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, kBakeSize, kBakeSize);
++    glGenFramebuffers(1, &sBakeFbo);
++    glBindFramebuffer(GL_FRAMEBUFFER, sBakeFbo);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sBakeSceneTex, 0);
++    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sBakeDepth);
++    glGenFramebuffers(1, &sBakeMaskFbo);
++    glBindFramebuffer(GL_FRAMEBUFFER, sBakeMaskFbo);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sBakeMaskTex, 0);
++    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sBakeDepth);
++    glGenFramebuffers(1, &sBakeOffsetFbo);
++    glBindFramebuffer(GL_FRAMEBUFFER, sBakeOffsetFbo);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sBakeOffsetTex, 0);
++  }
++
++  static const GLenum kFirst = GL_COLOR_ATTACHMENT0;
++  // The depth function is put back at the end, as the planar mirror does (the passes after the water's expect it)
++  GLint depthFuncWas;
++  glGetIntegerv(GL_DEPTH_FUNC, &depthFuncWas);
++  const GLuint bake = sBakeProgram;
++  glProgramUniform2f(bake, WaterUniform(bake, "projection"), m00, m11);
++  glProgramUniform2f(bake, WaterUniform(bake, "originView"), sWorldOrigin[0], sWorldOrigin[1]);
++  glProgramUniform4f(bake, WaterUniform(bake, "window"), sBakeWindow[0], sBakeWindow[1], 2.0f / span, 2.0f / span);
++  glProgramUniform1i(bake, WaterUniform(bake, "bakeTexture"), 12);
++  glDisable(GL_BLEND);
++  glDisable(GL_CULL_FACE);
++  glDisable(GL_SCISSOR_TEST);
++  glViewport(0, 0, kBakeSize, kBakeSize);
++  glBindVertexArray(sBakeVao);
++  glBindBuffer(GL_ARRAY_BUFFER, sBakeVbo);
++  glActiveTexture(GL_TEXTURE0 + 12);
++
++  // 1. The picture: the land and buildings, nearer over farther
++  glBindFramebuffer(GL_FRAMEBUFFER, sBakeFbo);
++  glDrawBuffers(1, &kFirst);
++  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
++  glDepthMask(GL_TRUE);
++  glClearDepthf(1.0f);
++  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
++  glEnable(GL_DEPTH_TEST);
++  glDepthFunc(GL_LESS);
++  glProgramUniform1i(bake, WaterUniform(bake, "maskMode"), 0);
++  glProgramUniform1f(bake, WaterUniform(bake, "lift"), 0.0f);
++  glUseProgram(bake);
++  const float *casters = nullptr;
++  const G3SIM_CasterBatch_t *batches = nullptr;
++  u32 batchCount = 0;
++  const u32 casterCount = G3SIM_TakeCasters(&casters, &batches, &batchCount);
++  if (casterCount >= 3) {
++    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)casterCount * G3SIM_CASTER_STRIDE * sizeof(float), casters, GL_STREAM_DRAW);
++    for (u32 b = 0; b < batchCount; b++) {
++      const G3SIM_CasterBatch_t *batch = &batches[b];
++      if (batch->start + batch->count > casterCount) {
++        continue;
++      }
++      const bool textured = batch->textureId != 0 && glIsTexture(batch->textureId);
++      glProgramUniform1i(bake, WaterUniform(bake, "useTexture"), textured ? 1 : 0);
++      glProgramUniform1i(bake, WaterUniform(bake, "wrap"), batch->wrap);
++      if (textured) {
++        glBindTexture(GL_TEXTURE_2D, batch->textureId);
++      }
++      glDrawArrays(GL_TRIANGLES, (GLint)batch->start, (GLsizei)batch->count);
++    }
++  }
++
++  // 2. The water's mask over it, where the picture's depth lets the water's tiles show (a hair toward the camera)
++  static std::vector<float> sWaterVerts;
++  sWaterVerts.resize((size_t)waterCount * G3SIM_CASTER_STRIDE);
++  for (u32 i = 0; i < waterCount; i++) {
++    float *out = &sWaterVerts[(size_t)i * G3SIM_CASTER_STRIDE];
++    out[0] = waterVerts[i * 3];
++    out[1] = waterVerts[i * 3 + 1];
++    out[2] = waterVerts[i * 3 + 2];
++    out[3] = out[4] = 0.0f;
++    out[5] = out[6] = out[7] = out[8] = 1.0f;
++  }
++  glBindFramebuffer(GL_FRAMEBUFFER, sBakeMaskFbo);
++  glDrawBuffers(1, &kFirst);
++  glClear(GL_COLOR_BUFFER_BIT);
++  glDepthMask(GL_FALSE);
++  glDepthFunc(GL_LEQUAL);
++  glProgramUniform1i(bake, WaterUniform(bake, "maskMode"), 1);
++  glProgramUniform1i(bake, WaterUniform(bake, "useTexture"), 0);
++  glProgramUniform1f(bake, WaterUniform(bake, "lift"), 2.0f);
++  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sWaterVerts.size() * sizeof(float), sWaterVerts.data(), GL_STREAM_DRAW);
++  glDrawArrays(GL_TRIANGLES, 0, (GLsizei)waterCount);
++  glDepthMask(GL_TRUE);
++  glDepthFunc((GLenum)depthFuncWas);
++  glDisable(GL_DEPTH_TEST);
++
++  // 3. Each water texel's distance to the shore up the bake (the screen's march, a texel a step), over the water only
++  glBindFramebuffer(GL_FRAMEBUFFER, sBakeOffsetFbo);
++  glDrawBuffers(1, &kFirst);
++  glClear(GL_COLOR_BUFFER_BIT);
++  {
++    const int x0 = (int)floorf((lo[0] - sBakeWindow[0]) / texel) - 1, y0 = (int)floorf((lo[1] - sBakeWindow[1]) / texel) - 1;
++    const int x1 = (int)ceilf((hi[0] - sBakeWindow[0]) / texel) + 1, y1 = (int)ceilf((hi[1] - sBakeWindow[1]) / texel) + 1;
++    const int cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
++    const int cx1 = x1 > kBakeSize ? kBakeSize : x1, cy1 = y1 > kBakeSize ? kBakeSize : y1;
++    glEnable(GL_SCISSOR_TEST);
++    glScissor(cx0, cy0, cx1 > cx0 ? cx1 - cx0 : 0, cy1 > cy0 ? cy1 - cy0 : 0);
++  }
++  glBindTexture(GL_TEXTURE_2D, sBakeMaskTex);
++  const GLuint march = g3WaterMarchProgramID;
++  glProgramUniform1i(march, WaterUniform(march, "maskTexture"), 12);
++  glProgramUniform2i(march, WaterUniform(march, "origin"), 0, 0);
++  glProgramUniform1i(march, WaterUniform(march, "pixelStep"), 1);
++  glProgramUniform2i(march, WaterUniform(march, "dsSize"), kBakeSize, kBakeSize);
++  glProgramUniform1i(march, WaterUniform(march, "maxDistance"), 40);
++  glProgramUniform1i(march, WaterUniform(march, "searchHeight"), kBakeSize);
++  glUseProgram(march);
++  glBindVertexArray(g3EdgeVertexArray);
++  glDrawArrays(GL_TRIANGLES, 0, 3);
++  glDisable(GL_SCISSOR_TEST);
++  glActiveTexture(GL_TEXTURE0);
++  sBakeValid = true;
++  sBakeCount++;
++  // SIM_WATER_BAKE_LOG=1: each bake, to stdout (app-log.txt on Android)
++  static const bool sLog = getenv("SIM_WATER_BAKE_LOG") != nullptr && getenv("SIM_WATER_BAKE_LOG")[0] == '1';
++  if (sLog) {
++    printf("[waterbake] #%d after %d frames, casters %u water %u box %.1f,%.1f-%.1f,%.1f window %.0f,%.0f texel %.3f m "
++           "%.4f,%.4f up %.3f,%.3f,%.3f%s\n",
++           sBakeCount, ageWas, casterCount, waterCount, lo[0], lo[1], hi[0], hi[1], sBakeWindow[0], sBakeWindow[1], texel,
++           m00, m11, sEnhancedCamera[4],
++           sEnhancedCamera[5], sEnhancedCamera[6], inside ? "" : (sameCamera ? " (moved)" : " (camera)"));
++    fflush(stdout);
++  }
++  return true;
++}
++
++extern "C" BOOL SIM_EnhancedWaterBaked(void) {
++  return s_SIM_config.enhancedWater && BakedWater() ? TRUE : FALSE;
++}
+ 
+ static void G3EnhancedWater() {
+   static u32 sLastDrawSerial = 0;
+@@ -3046,7 +3305,9 @@
+   // The flip about the water's far edge on the screen is the default (the owner's choice: what stands by the water hangs
+   // from its edge, as the eye expects of this view); SIM_WATER_METHOD=planar draws the true mirror image instead
+   static const bool sScreenMirror = getenv("SIM_WATER_METHOD") == nullptr || strcmp(getenv("SIM_WATER_METHOD"), "planar") != 0;
+-  bool planar = !sScreenMirror && sEnhancedCameraSet && sEnhancedCamera[0] != 0.0f && sEnhancedCamera[1] != 0.0f;
++  const bool baked = BakedWater();
++  bool planar = !baked && !sScreenMirror && sEnhancedCameraSet && sEnhancedCamera[0] != 0.0f && sEnhancedCamera[1] != 0.0f;
++  glProgramUniform1i(g3WaterApplyProgramID, WaterUniform(g3WaterApplyProgramID, "baked"), 0);
+   float waterLevel = 0.0f;
+   if (planar) {
+     u32 maskCount = 0;
+@@ -3170,7 +3431,58 @@
+       }
+     }
+   }
+-  if (planar && mirrorCount >= 3 && x1 > x0 && y1 > y0) {
++  if (baked && x1 > x0 && y1 > y0) {
++    // The baked reflections: made again only when needed (G3WaterBake), then each water pixel looks itself up in them
++    if (G3WaterBake()) {
++      static const GLenum kBoth[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
++      glBindFramebuffer(GL_FRAMEBUFFER, g3FrameBuffer);
++      glDrawBuffers(1, kBoth);
++      glViewport(sG3Viewport[0], sG3Viewport[1], sG3Viewport[2], sG3Viewport[3]);
++      glEnable(GL_SCISSOR_TEST);
++      glScissor(x0, y0, x1 - x0, y1 - y0);
++      const GLuint apply = g3WaterApplyProgramID;
++      glActiveTexture(GL_TEXTURE0 + 9);
++      glBindTexture(GL_TEXTURE_2D, sBakeSceneTex);
++      glActiveTexture(GL_TEXTURE0 + 10);
++      glBindTexture(GL_TEXTURE_2D, sBakeMaskTex);
++      glActiveTexture(GL_TEXTURE0 + 11);
++      glBindTexture(GL_TEXTURE_2D, sBakeOffsetTex);
++      glActiveTexture(GL_TEXTURE0 + 14);
++      glBindTexture(GL_TEXTURE_2D, g3WaterMaskTex);
++      glActiveTexture(GL_TEXTURE0 + kEdgeAttrTexUnit);
++      glBindTexture(GL_TEXTURE_2D, g3AttrTextureId);
++      glProgramUniform1i(apply, WaterUniform(apply, "baked"), 1);
++      glProgramUniform1i(apply, WaterUniform(apply, "planar"), 0);
++      glProgramUniform1i(apply, WaterUniform(apply, "bakeScene"), 9);
++      glProgramUniform1i(apply, WaterUniform(apply, "bakeMask"), 10);
++      glProgramUniform1i(apply, WaterUniform(apply, "bakeOffset"), 11);
++      glProgramUniform1i(apply, WaterUniform(apply, "maskTexture"), 14);
++      glProgramUniform1i(apply, WaterUniform(apply, "attrTexture"), kEdgeAttrTexUnit);
++      glProgramUniform2i(apply, WaterUniform(apply, "origin"), sG3Viewport[0], sG3Viewport[1]);
++      glProgramUniform2i(apply, WaterUniform(apply, "viewportSize"), sG3Viewport[2], sG3Viewport[3]);
++      glProgramUniform4f(apply, WaterUniform(apply, "projection"), sEnhancedCamera[0], sEnhancedCamera[1],
++                         sEnhancedCamera[2], sEnhancedCamera[3]);
++      glProgramUniform1f(apply, WaterUniform(apply, "xScale"), xScale);
++      glProgramUniform2f(apply, WaterUniform(apply, "originView"), sWorldOrigin[0], sWorldOrigin[1]);
++      glProgramUniform4f(apply, WaterUniform(apply, "bakeWindow"), sBakeWindow[0], sBakeWindow[1], sBakeWindow[2], 0.0f);
++      glProgramUniform1f(apply, WaterUniform(apply, "strength"), (float)sEnhancedWaterStrength / 255.0f);
++      glProgramUniform1f(apply, WaterUniform(apply, "time"), (float)(SIM_NowNs() / 125000000ull) * 0.125f);
++      glProgramUniform3f(apply, WaterUniform(apply, "waterTint"), 0.15f, 0.3f, 0.55f);
++      static const float sBakeLeanScale = getenv("SIM_WATER_LEAN") != nullptr && getenv("SIM_WATER_LEAN")[0] != 0
++                                              ? (float)atof(getenv("SIM_WATER_LEAN")) : 0.5f;
++      glProgramUniform1f(apply, WaterUniform(apply, "lean"), G3SIM_SunShearX() * (4.0f / 3.0f) * sBakeLeanScale);
++      static const int sBakeDebug = (getenv("SIM_WATER_DEBUG") != nullptr && getenv("SIM_WATER_DEBUG")[0] != 0) ? atoi(getenv("SIM_WATER_DEBUG")) : 0;
++      glProgramUniform1i(apply, WaterUniform(apply, "debugMask"), sBakeDebug);
++      glEnable(GL_BLEND);
++      glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
++      glUseProgram(apply);
++      glBindVertexArray(g3EdgeVertexArray);
++      glDrawArrays(GL_TRIANGLES, 0, 3);
++      glDisable(GL_SCISSOR_TEST);
++      glDrawBuffers(2, kBoth);
++      glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    }
++  } else if (planar && mirrorCount >= 3 && x1 > x0 && y1 > y0) {
+     const int vw = sG3Viewport[2], vh = sG3Viewport[3];
+     if (g3WaterMirrorFbo == 0) {
+       glGenFramebuffers(1, &g3WaterMirrorFbo);
+@@ -3351,6 +3663,32 @@
+                        0.55f);
+     static const int sWaterDebug = (getenv("SIM_WATER_DEBUG") != nullptr && getenv("SIM_WATER_DEBUG")[0] != 0) ? atoi(getenv("SIM_WATER_DEBUG")) : 0;
+     glProgramUniform1i(g3WaterApplyProgramID, WaterUniform(g3WaterApplyProgramID, "debugMask"), sWaterDebug);
++    // Only what stands up from the shore is mirrored (g3_water_apply_fragment.glsl): the camera to rebuild the scene
++    // from its depth, and from what slope (height over distance back from the shore) a thing is mirrored at all, and
++    // fully (SIM_WATER_STAND="low high"; "0 0" mirrors flat ground too, as before)
++    {
++      const GLuint apply = g3WaterApplyProgramID;
++      static float sStand[2] = {-1.0f, -1.0f};
++      if (sStand[0] < 0.0f) {
++        sStand[0] = 0.6f;
++        sStand[1] = 1.0f;
++        const char *env = getenv("SIM_WATER_STAND");
++        if (env != nullptr && sscanf(env, "%f %f", &sStand[0], &sStand[1]) != 2) {
++          sStand[0] = 0.6f;
++          sStand[1] = 1.0f;
++        }
++      }
++      const bool useHeight = sEnhancedCameraSet && sEnhancedCamera[0] != 0.0f && sEnhancedCamera[1] != 0.0f &&
++                             sStand[1] > 0.0f;
++      glProgramUniform1i(apply, WaterUniform(apply, "useHeight"), useHeight ? 1 : 0);
++      glProgramUniform3f(apply, WaterUniform(apply, "worldUp"), sEnhancedCamera[4], sEnhancedCamera[5],
++                         sEnhancedCamera[6]);
++      glProgramUniform2f(apply, WaterUniform(apply, "standSlope"), sStand[0], sStand[1]);
++      glProgramUniform4f(apply, WaterUniform(apply, "projection"), sEnhancedCamera[0], sEnhancedCamera[1],
++                         sEnhancedCamera[2], sEnhancedCamera[3]);
++      glProgramUniform1f(apply, WaterUniform(apply, "xScale"), xScale);
++      glProgramUniform2i(apply, WaterUniform(apply, "viewportSize"), sG3Viewport[2], sG3Viewport[3]);
++    }
+     glEnable(GL_BLEND);
+     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+     glUseProgram(g3WaterApplyProgramID);
+--- a/libraries/sim/src/sim_shaders.cpp
++++ b/libraries/sim/src/sim_shaders.cpp
+@@ -64,6 +64,14 @@
+ #include "shaders/g3_water_mirror_fragment.glsl"
+ ;
+ 
++const char * G3WaterBakeVertexShader =
++#include "shaders/g3_water_bake_vertex.glsl"
++;
++
++const char * G3WaterBakeFragmentShader =
++#include "shaders/g3_water_bake_fragment.glsl"
++;
++
+ const char * G3SunShadowCleanFragmentShader =
+ #include "shaders/g3_sunshadow_clean_fragment.glsl"
+ ;
+--- a/libraries/sim/src/shaders/g3_water_apply_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_water_apply_fragment.glsl
+@@ -23,6 +23,24 @@
+ uniform sampler2D mirrorImage;   // from the viewport's corner, the viewport's size
+ uniform sampler2D maskTexture;   // the water mask, in framebuffer pixels
+ uniform sampler2D attrTexture;   // the 3D's attributes (r: polygon ID * 4 + 1 for a sprite), in framebuffer pixels
++// The baked reflections (SIM_WATER_METHOD=baked): an orthographic copy of the view fixed to the world, made when the
++// loaded area changes (sim_main.cpp's G3WaterBake), with the water's mask and each water texel's distance to the shore up
++// it; each water pixel finds its own place in it from the depth and flips about that shore there, so what stands off the
++// screen still shows and nothing slides or fades with the camera
++uniform int baked;
++uniform sampler2D bakeScene;
++uniform sampler2D bakeMask;
++uniform sampler2D bakeOffset;
++uniform vec4 bakeWindow;         // the bake's corner (view units from the world's origin), view units per texel
++uniform vec2 originView;         // the world's origin in view space (x, y)
++uniform vec4 projection;         // the game's m00, m11, m22, m32
++uniform float xScale;            // a wide scene libntr narrows
++uniform ivec2 viewportSize;      // the screen's part of the 3D viewport (the band above it keeps the same scale)
++// The screen flip mirrors only what stands up from the shore (useHeight, when the game gave its camera): the world's up
++// in view space, and how steeply a thing must rise from the shore (height over distance back) to be mirrored
++uniform int useHeight;
++uniform vec3 worldUp;
++uniform vec2 standSlope;         // no reflection below x, full from y
+ out vec4 color;
+ 
+ // How much a colour is foam or a sparkle on the water: bright and nearly colourless (HGSS's shores have a band of white
+@@ -37,6 +55,20 @@
+     return smoothstep(0.62, 0.8, luma) * (1.0 - smoothstep(0.2, 0.4, saturation));
+ }
+ 
++// The view-space position of what the 3D left at a framebuffer pixel, from its depth in the attributes (w 0: nothing
++// opaque there). Rows of the band above the screen continue the screen's scale
++vec4 ViewAt(ivec2 fb)
++{
++    ivec4 a = ivec4(texelFetch(attrTexture, fb, 0) * 255.0 + 0.5);
++    if (a.a == 0) {
++        return vec4(0.0);
++    }
++    float ndcz = float(a.g * 256 + a.b) / 65535.0 * 2.0 - 1.0;
++    float d = projection.w / (ndcz + projection.z); // = -view z (m22 and m32 are negative)
++    vec2 ndc = (vec2(fb - origin) + 0.5) / vec2(viewportSize) * 2.0 - 1.0;
++    return vec4(ndc.x / xScale * d / projection.x, ndc.y * d / projection.y, -d, 1.0);
++}
++
+ // The water mask at a pixel of the viewport (the mask is in framebuffer pixels)
+ bool WaterAt(ivec2 local)
+ {
+@@ -45,6 +77,57 @@
+ 
+ void main()
+ {
++    if (baked == 1) {
++        ivec2 f = ivec2(gl_FragCoord.xy);
++        if (texelFetch(maskTexture, f, 0).r < 0.5) {
++            discard;
++        }
++        // This pixel's place in view space (the water's surface: the depth it left), then its texel in the bake
++        vec4 here = ViewAt(f);
++        if (here.w == 0.0) {
++            discard;
++        }
++        vec2 p = here.xy - originView;
++        ivec2 t = ivec2(floor((p - bakeWindow.xy) / bakeWindow.z));
++        ivec2 size = textureSize(bakeScene, 0);
++        if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, size))) {
++            discard;
++        }
++        int raw = int(texelFetch(bakeOffset, t, 0).r * 255.0 + 0.5);
++        int shore = raw / 4; // texels up the bake to its first that isn't water
++        if (debugMask == 1 && raw > 0) {
++            color = shore == 0 ? vec4(0.0, 0.0, 1.0, 0.5) : vec4(1.0, 0.0, 0.0, 0.5);
++            return;
++        }
++        if (debugMask == 3) {
++            // SIM_WATER_DEBUG=3: what the water mirrors, unfaded and without the ripple (magenta: nothing)
++            ivec2 s = t + ivec2(0, 2 * shore - 1);
++            vec4 b = shore > 0 && all(lessThan(s, size)) ? texelFetch(bakeScene, s, 0) : vec4(0.0);
++            color = vec4(b.a > 0.5 ? b.rgb : vec3(1.0, 0.0, 1.0), 1.0);
++            return;
++        }
++        if (shore == 0) {
++            discard;
++        }
++        // The ripple (whole texels sideways, a row at a time counted from the shore) and the lean with the sun
++        int ripple = int(floor(sin(time * 2.4 + float(shore) * 0.85) * 1.5 + 0.5));
++        int leanSteps = int(floor(lean * float(2 * shore) + 0.5));
++        ivec2 source = t + ivec2(ripple + leanSteps, 2 * shore - 1);
++        if (any(lessThan(source, ivec2(0))) || any(greaterThanEqual(source, size))) {
++            discard;
++        }
++        if (texelFetch(bakeMask, source, 0).r > 0.5) {
++            discard; // what is mirrored must not be water itself
++        }
++        vec4 scene = texelFetch(bakeScene, source, 0);
++        if (scene.a < 0.5) {
++            discard;
++        }
++        float k = strength * clamp(1.0 - float(shore) / 40.0, 0.0, 1.0);
++        k *= 1.0 - Foam(texelFetch(bakeScene, t, 0).rgb);
++        color = vec4(mix(scene.rgb, waterTint, 0.25), k);
++        return;
++    }
+     if (planar == 1) {
+         ivec2 f = ivec2(gl_FragCoord.xy);
+         if (debugMask == 3) {
+@@ -131,11 +214,34 @@
+     if (scene.a < 0.5) {
+         discard;
+     }
++    // Only what stands up from the shore is mirrored: ground that lies back from it (a beach sloping up from the sea, a
++    // lawn by a pond) isn't seen in the water. The flip mirrored it as if it stood up: pale patches of sand in the sea
++    // off Cherrygrove's beach, cut off in steps along the coast, and streaks on the waves washing up the sand
++    // (2026-11-27). What decides is the slope from the shore's first pixel to what would be mirrored (the beach rises a
++    // few units over a couple of tiles; a rock, a tree or a house far more than it lies back), not the height alone (the
++    // beach climbs as high as the rocks). Measured from the shore, not the water's own pixel (water may be translucent,
++    // its depth the bed's)
++    float stand = 1.0;
++    if (useHeight == 1) {
++        vec4 base = ViewAt(origin + local + ivec2(0, shore));
++        vec4 top = ViewAt(origin + source);
++        if (base.w > 0.0 && top.w > 0.0) {
++            vec3 span = top.xyz - base.xyz;
++            float rise = dot(span, worldUp);
++            float slope = rise / max(length(span - rise * worldUp), 1.0);
++            if (debugMask == 4) {
++                // SIM_WATER_DEBUG=4: red the rise above the shore (to 32 units), green the slope (to 2), blue below it
++                color = vec4(clamp(rise / 32.0, 0.0, 1.0), clamp(slope / 2.0, 0.0, 1.0), rise < 0.0 ? 1.0 : 0.0, 1.0);
++                return;
++            }
++            stand = smoothstep(standSlope.x, standSlope.y, slope) * smoothstep(1.0, 3.0, rise);
++        }
++    }
+     float fade = 1.0 - float(shore) / float(40 * pixelStep);
+     // Faded out as what it mirrors nears the top of the screen (past it there is nothing to mirror): the reflection was
+     // cut off in a hard line there, and popped in as a shore came into view walking onto a map (Route 204's ponds)
+     float edge = clamp(float(size.y - 1 - source.y) / float(8 * pixelStep), 0.0, 1.0);
+-    float k = strength * clamp(fade, 0.0, 1.0) * edge;
++    float k = strength * clamp(fade, 0.0, 1.0) * edge * stand;
+     // (the copy holds the water's own rows too: it starts at the water's bounds; the foam itself is never mirrored, being
+     // inside the mask: WaterAt(source) above)
+     k *= 1.0 - Foam(texelFetch(sceneTexture, local, 0).rgb);
+--- /dev/null
++++ b/libraries/sim/src/shaders/g3_water_bake_vertex.glsl
+@@ -0,0 +1,29 @@
++R""(
++#version 420 core
++
++// Enhanced graphics' baked water reflections: the land and buildings (or the water's own polygons, for the bake's mask),
++// kept whole as the game sent them (clip x, y and w in view units), drawn into the bake: an orthographic copy of the
++// game's view, fixed to the world. Its axes are the camera's (the camera turns rarely: a turn makes a new bake) and its
++// origin the world's origin in view space, so a place in the world keeps its texel while the camera moves. Depth is the
++// view distance, so nearer things cover farther ones as on the screen.
++layout (location = 0) in vec3 position; // x and y in clip space, w
++layout (location = 1) in vec2 texCoord;
++layout (location = 2) in vec4 inColor;
++
++uniform vec2 projection;  // the game's m00, m11
++uniform vec2 originView;  // the world's origin in view space (x, y)
++uniform vec4 window;      // the bake's corner (view units from the origin) and 2 / its size
++uniform float lift;       // view units toward the camera (the mask's polygons pass the depth test of the ground they lie on)
++
++out vec2 uv;
++out vec4 tint;
++
++void main()
++{
++    vec2 p = vec2(position.x / projection.x, position.y / projection.y) - originView;
++    float depth = clamp((position.z - lift) / 4096.0, 0.0, 1.0);
++    uv = texCoord;
++    tint = inColor;
++    gl_Position = vec4((p - window.xy) * window.zw - 1.0, depth * 2.0 - 1.0, 1.0);
++}
++)""
+--- /dev/null
++++ b/libraries/sim/src/shaders/g3_water_bake_fragment.glsl
+@@ -0,0 +1,48 @@
++R""(
++#version 420 core
++
++// Enhanced graphics' baked water reflections: the bake's picture, textured as the game draws it (the texel picked as the
++// DS does, the coordinates wrapped as the polygon's texture says, clear texels left out) and coloured by its vertices, as
++// g3_water_mirror_fragment.glsl but unmirrored and with the ground: the flip about the far shore is done where the bake
++// is read (g3_water_apply_fragment.glsl), so the sun's lean and the ripple stay live. maskMode: the water's own polygons,
++// one value
++uniform sampler2D bakeTexture;
++uniform int useTexture;
++uniform int wrap; // bits: repeat s, flip s, repeat t, flip t
++uniform int maskMode;
++
++in vec2 uv;
++in vec4 tint;
++out vec4 color;
++
++float Wrap(float c, bool repeatIt, bool flip)
++{
++    if (!repeatIt) {
++        return clamp(c, 0.0, 0.999999);
++    }
++    if (flip) {
++        float m = mod(c, 2.0);
++        return m < 1.0 ? m : 2.0 - m - 0.000001;
++    }
++    return fract(c);
++}
++
++void main()
++{
++    if (maskMode == 1) {
++        color = vec4(1.0);
++        return;
++    }
++    vec4 c = vec4(tint.rgb, 1.0);
++    if (useTexture == 1) {
++        vec2 w = vec2(Wrap(uv.x, (wrap & 1) != 0, (wrap & 2) != 0), Wrap(uv.y, (wrap & 4) != 0, (wrap & 8) != 0));
++        ivec2 size = textureSize(bakeTexture, 0);
++        vec4 texel = texelFetch(bakeTexture, min(ivec2(w * vec2(size)), size - 1), 0);
++        if (texel.a < 0.5) {
++            discard;
++        }
++        c.rgb *= texel.rgb;
++    }
++    color = c;
++}
++)""

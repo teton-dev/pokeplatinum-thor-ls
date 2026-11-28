@@ -1,0 +1,431 @@
+--- a/libraries/rtc/src/external.c
++++ b/libraries/rtc/src/external.c
+@@ -10,6 +10,7 @@
+ 
+ #ifdef SDK_PORT
+ #include <time.h>
++#include <stdlib.h>
+ #endif
+ 
+ #if (SDK_VERSION_MAJOR == 4 || (!defined(SDK_TWL)))
+@@ -194,10 +195,28 @@
+     return sClockOffsetSeconds;
+ }
+ 
++// Test runs: LIBNTR_TEST_HOUR=H starts the game's clock at H:00 (and lets it run on), so a game's own day and night
++// (HGSS's area light) matches the hour a test asks the enhanced passes for, whatever the PC's clock says
++static long long TestClockOffset(void)
++{
++    static int sRead = 0;
++    static long long sOffset = 0;
++    if (!sRead) {
++        const char *hour = getenv("LIBNTR_TEST_HOUR");
++        sRead = 1;
++        if (hour != NULL && hour[0] != 0) {
++            time_t now = time(NULL);
++            struct tm *t = localtime(&now);
++            sOffset = (long long)atoi(hour) * 3600 - ((long long)t->tm_hour * 3600 + t->tm_min * 60 + t->tm_sec);
++        }
++    }
++    return sOffset;
++}
++
+ static void getPCTime( RTCTime* theTime )
+ {
+     struct tm * timeinfo;
+-    time_t currentTime = time( NULL ) + (time_t)sClockOffsetSeconds;
++    time_t currentTime = time( NULL ) + (time_t)(sClockOffsetSeconds + TestClockOffset());
+     timeinfo = localtime( &currentTime );
+     theTime->hour = timeinfo->tm_hour;
+     theTime->minute = timeinfo->tm_min;
+@@ -207,7 +226,7 @@
+ static void getPCDate( RTCDate* theDate )
+ {
+     struct tm * timeinfo;
+-    time_t currentTime = time( NULL ) + (time_t)sClockOffsetSeconds;
++    time_t currentTime = time( NULL ) + (time_t)(sClockOffsetSeconds + TestClockOffset());
+     timeinfo = localtime( &currentTime );
+ 
+     theDate->year = timeinfo->tm_year - 100;
+--- a/libraries/sim/src/g3_handler.cpp
++++ b/libraries/sim/src/g3_handler.cpp
+@@ -1629,6 +1629,7 @@
+ // sprites) also gets a shadow polygon: the sprite sheared along the ground, from its lowest point on screen
+ static bool s_spriteCasts = false;
+ static float s_sunShearX = 0.0f, s_sunShearY = 0.0f;
++static u8 s_sunStrength = 0; // the sun's strength the game gave (0: night, indoors)
+ float s_G3ShadowAlpha = 0.0f; // 0: no shadows (setting off, night, indoors)
+ 
+ // SIM_SetPolygonTag: 1, polygons submitted are not drawn but kept as the water mask (Enhanced graphics' reflections)
+@@ -1770,8 +1771,48 @@
+ 
+ // A new 3D frame (its first command after a swap, where the 3D buffer is cleared too): its casters start afresh, so with
+ // several game frames to a drawn one (fast-forward) the map holds only the frame on the screen
++// The sprites' rectangles on the screen this frame (NDC x0, y0, x1, y1, before the wide scene's narrowing), for the passes
++// that only touch sprites (the highlights' rim): a scissor each instead of the whole screen. Past the limit: the whole screen
++#define G3SIM_SPRITE_RECTS_MAX 96
++static float s_spriteRects[G3SIM_SPRITE_RECTS_MAX][4];
++static u32 s_spriteRectCount = 0;
++static bool s_spriteRectsFull = false;
++
++static void G3SIM_AddSpriteRect(float x0, float y0, float x1, float y1)
++{
++    // (a sprite is drawn as a few polygons: one that touches the last rectangle joins it)
++    if(s_spriteRectCount > 0) {
++        float *last = s_spriteRects[s_spriteRectCount - 1];
++        if(x0 <= last[2] && x1 >= last[0] && y0 <= last[3] && y1 >= last[1]) {
++            last[0] = x0 < last[0] ? x0 : last[0];
++            last[1] = y0 < last[1] ? y0 : last[1];
++            last[2] = x1 > last[2] ? x1 : last[2];
++            last[3] = y1 > last[3] ? y1 : last[3];
++            return;
++        }
++    }
++    if(s_spriteRectCount == G3SIM_SPRITE_RECTS_MAX) {
++        s_spriteRectsFull = true;
++        return;
++    }
++    float *r = s_spriteRects[s_spriteRectCount++];
++    r[0] = x0;
++    r[1] = y0;
++    r[2] = x1;
++    r[3] = y1;
++}
++
++// This frame's sprite rectangles; -1 when there were more than the list holds (use the whole screen)
++extern "C" int G3SIM_TakeSpriteRects(const float (**rects)[4])
++{
++    *rects = s_spriteRects;
++    return s_spriteRectsFull ? -1 : (int)s_spriteRectCount;
++}
++
+ extern "C" void G3SIM_ResetCasters(void)
+ {
++    s_spriteRectCount = 0;
++    s_spriteRectsFull = false;
+     s_lampPointCount = 0;
+     s_casterCount = 0;
+     s_casterBatchCount = 0;
+@@ -1802,9 +1843,19 @@
+ {
+     s_sunShearX = shearX;
+     s_sunShearY = shearY;
++    s_sunStrength = strength;
+     s_G3ShadowAlpha = SIM_GetConfigPtr()->enhancedShadows ? (float)strength / 255.0f : 0.0f;
+ }
+ 
++// The sprites' shadows' sideways lean now (NDC x per NDC y of height), for the water's mirror to lean the same way: only
++// while the sun is up (the lean keeps growing past the evening, and flips at midnight), eased in and out with its
++// strength (whatever the Sun shadows setting)
++extern "C" float G3SIM_SunShearX(void)
++{
++    const float up = (float)s_sunStrength / 70.0f;
++    return s_sunShearX * (up < 1.0f ? up : 1.0f);
++}
++
+ extern "C" void SIM_SetSpriteDepthBias(fx32 top)
+ {
+     G3SIM_FlushArray(); // the sprite flag in the attributes holds for a whole batch
+@@ -1966,6 +2017,13 @@
+         }
+         biasBottom = lo;
+         biasSpan = hi - lo;
++        double xlo = 1e9, xhi = -1e9;
++        for(int i=0; i < numVerts; i++) {
++            double x = (double)clip[i].pos[0] / (double)clip[i].pos[3];
++            xlo = x < xlo ? x : xlo;
++            xhi = x > xhi ? x : xhi;
++        }
++        G3SIM_AddSpriteRect((float)xlo, (float)lo, (float)xhi, (float)hi);
+     }
+ 
+     for(int i=0; i < numVerts; i++) {
+--- a/libraries/sim/src/sim_main.cpp
++++ b/libraries/sim/src/sim_main.cpp
+@@ -2793,6 +2793,61 @@
+          sG3Viewport[2] > 0 && sG3Viewport[3] > 0 && (sSunLight[0] + sSunLight[1] + sSunLight[2]) > 0.0f;
+ }
+ 
++extern "C" int G3SIM_TakeSpriteRects(const float (**rects)[4]);
++
++// The bound full-screen triangle drawn only inside this frame's sprites' rectangles on the screen (each grown by two DS
++// pixels: the rim's reach and rounding), one scissored draw each: a pass that only touches sprites (the rim) costs the
++// sprites' area, not the screen's. The whole screen when the rectangles ran out. SIM_SPRITE_RECTS=0 (or on Android adb
++// shell setprop debug.eterna.spriterects 0) draws it over the whole screen, to compare
++static void DrawInSpriteRects() {
++  static int sUseRects = getenv("SIM_SPRITE_RECTS") != nullptr && getenv("SIM_SPRITE_RECTS")[0] == '0' ? 0 : 1;
++#ifdef SDK_BUILD_ANDROID
++  {
++    static int sPropAge = 0;
++    if (sPropAge-- <= 0) {
++      sPropAge = 60;
++      char value[PROP_VALUE_MAX] = "";
++      __system_property_get("debug.eterna.spriterects", value);
++      sUseRects = value[0] == '0' ? 0 : 1;
++    }
++  }
++#endif
++  const float (*rects)[4] = nullptr;
++  const int count = G3SIM_TakeSpriteRects(&rects);
++  if (!sUseRects || count < 0) {
++    glDrawArrays(GL_TRIANGLES, 0, 3);
++    return;
++  }
++  GLint scissor[4];
++  glGetIntegerv(GL_SCISSOR_BOX, scissor);
++  const GLboolean scissorTest = glIsEnabled(GL_SCISSOR_TEST);
++  glEnable(GL_SCISSOR_TEST);
++  const float xScale = sWideScale3D ? (float)SIM_NDS_SCREEN_WIDTH / (float)sWide3dWidth : 1.0f;
++  const int grow = 2 * sScale;
++  const int vx0 = sG3Viewport[0], vy0 = sG3Viewport[1], vx1 = vx0 + sG3Viewport[2], vy1 = vy0 + sG3Viewport[3];
++  for (int i = 0; i < count; i++) {
++    // NDC to the screen's pixels (x narrowed as the 3D shader does; the band above the screen leaves the screen's rows
++    // where they are)
++    int x0 = vx0 + (int)floorf((rects[i][0] * xScale + 1.0f) * 0.5f * (float)sG3Viewport[2]) - grow;
++    int x1 = vx0 + (int)ceilf((rects[i][2] * xScale + 1.0f) * 0.5f * (float)sG3Viewport[2]) + grow;
++    int y0 = vy0 + (int)floorf((rects[i][1] + 1.0f) * 0.5f * (float)sG3Viewport[3]) - grow;
++    int y1 = vy0 + (int)ceilf((rects[i][3] + 1.0f) * 0.5f * (float)sG3Viewport[3]) + grow;
++    x0 = x0 < vx0 ? vx0 : x0;
++    y0 = y0 < vy0 ? vy0 : y0;
++    x1 = x1 > vx1 ? vx1 : x1;
++    y1 = y1 > vy1 ? vy1 : y1;
++    if (x1 <= x0 || y1 <= y0) {
++      continue;
++    }
++    glScissor(x0, y0, x1 - x0, y1 - y0);
++    glDrawArrays(GL_TRIANGLES, 0, 3);
++  }
++  glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
++  if (!scissorTest) {
++    glDisable(GL_SCISSOR_TEST);
++  }
++}
++
+ static void G3EnhancedHighlights() {
+   if (!HighlightsWillRun()) {
+     return;
+@@ -2865,13 +2920,12 @@
+   glBindTexture(GL_TEXTURE_2D, g3AttrTextureId);
+   glProgramUniform1i(apply, WaterUniform(apply, "attrTexture"), kEdgeAttrTexUnit);
+   {
+-    // The sun's way on the screen, as the rim looks for it: a step along each axis the direction leans on enough
++    // The sun's way on the screen, as the rim looks for it, and the rim's width: a third of a DS pixel, at least a screen
++    // pixel (4x: 1, 6x: 2)
+     float sx = sSunCamera[4] + 1e-4f, sy = sSunCamera[5] + 1e-4f;
+     const float sl = sqrtf(sx * sx + sy * sy);
+-    sx /= sl;
+-    sy /= sl;
+-    glProgramUniform2i(apply, WaterUniform(apply, "towardSun"), fabsf(sx) > 0.38f ? (sx > 0 ? 1 : -1) : 0,
+-                       fabsf(sy) > 0.38f ? (sy > 0 ? 1 : -1) : 0);
++    glProgramUniform2f(apply, WaterUniform(apply, "sunDir"), sx / sl, sy / sl);
++    glProgramUniform1i(apply, WaterUniform(apply, "rimWidth"), sScale / 3 > 1 ? sScale / 3 : 1);
+   }
+   glEnable(GL_BLEND);
+   glUseProgram(apply);
+@@ -2896,7 +2950,7 @@
+     sSunApplyDeferred = false;
+     glProgramUniform1i(apply, WaterUniform(apply, "mode"), 1);
+     glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+-    glDrawArrays(GL_TRIANGLES, 0, 3);
++    DrawInSpriteRects();
+   } else {
+     glProgramUniform1i(apply, WaterUniform(apply, "mode"), 0);
+     glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
+@@ -2943,6 +2997,8 @@
+   return location;
+ }
+ 
++extern "C" float G3SIM_SunShearX(void);
++
+ static void G3EnhancedWater() {
+   static u32 sLastDrawSerial = 0;
+   const u32 drawSerial = G3SIM_DrawSerial();
+@@ -3237,10 +3293,17 @@
+     glBindVertexArray(g3EdgeVertexArray);
+     glDrawArrays(GL_TRIANGLES, 0, 3);
+ 
++    // The mirror's lean with the sun: the sprites' shadows' lean (NDC x per NDC y, so times 4/3 in pixels), scaled by
++    // SIM_WATER_LEAN (default 0.5; negative leans the other way, 0 straight up as before)
++    static const float sLeanScale = getenv("SIM_WATER_LEAN") != nullptr && getenv("SIM_WATER_LEAN")[0] != 0
++                                        ? (float)atof(getenv("SIM_WATER_LEAN")) : 0.5f;
++    const float lean = G3SIM_SunShearX() * (4.0f / 3.0f) * sLeanScale;
++    glProgramUniform1f(g3WaterApplyProgramID, WaterUniform(g3WaterApplyProgramID, "lean"), lean);
++
+     // 3. A copy of the frame to mirror from: only what the mirror can read, the water's bounds and up to twice the
+-    // longest reach above them (and the ripple's two DS pixels either side), not the whole frame
++    // longest reach above them (and the ripple's two DS pixels and the lean's reach either side), not the whole frame
+     {
+-      const int pad = 2 * sScale;
++      const int pad = 2 * sScale + (int)ceilf(fabsf(lean) * 2.0f * 40.0f * (float)sScale) + sScale;
+       const int cx0 = (x0 - pad > sG3Viewport[0] ? x0 - pad : sG3Viewport[0]) - sG3Viewport[0];
+       const int cx1 = (x1 + pad < sG3Viewport[0] + sG3Viewport[2] ? x1 + pad : sG3Viewport[0] + sG3Viewport[2]) - sG3Viewport[0];
+       const int cy0 = y0 - sG3Viewport[1];
+@@ -4693,12 +4756,15 @@
+       }
+       if (sPerfLog && ++sPerfFrames % 120 == 0) {
+         printf("perf: game %.2f  3d %.2f  draw %.2f (2d %.2f upload %.2f second %.2f gui %.2f)  wait %.2f  swap %.2f "
+-               "ms [companion %.2f, 2nd swap %.2f] | gpu 3d %.2f main %.2f second %.2f | shown %.0f/s vblanks %.0f/s draws %.0f uploads %.1f\n",
++               "ms [companion %.2f, 2nd swap %.2f] | gpu 3d %.2f main %.2f second %.2f | shown %.0f/s vblanks %.0f/s draws %.0f uploads %.1f"
++               " | enhanced gpu shadows %.2f highlights %.2f water %.2f air %.2f grade %.2f glow %.2f lamps %.2f\n",
+                sTimings.gameMs, sTimings.g3SubmitMs, sTimings.drawMs, sTimings.g2Ms, sTimings.uploadMs,
+                sTimings.secondaryMs, sTimings.guiMs, sTimings.capWaitMs, sTimings.swapMs, sTimings.companionMs,
+                sTimings.secondarySwapMs, sTimings.gpu3dMs,
+                sTimings.gpuMainMs, sTimings.gpuSecondaryMs, sTimings.shownPerSecond, sTimings.vblanksPerSecond,
+-               sTimings.draws3d, sTimings.uploads2d);
++               sTimings.draws3d, sTimings.uploads2d, sTimings.gpuEnhancedMs[0], sTimings.gpuEnhancedMs[1],
++               sTimings.gpuEnhancedMs[2], sTimings.gpuEnhancedMs[3], sTimings.gpuEnhancedMs[4], sTimings.gpuEnhancedMs[5],
++               sTimings.gpuEnhancedMs[6]);
+         fflush(stdout);
+       }
+     }
+--- a/libraries/sim/src/shaders/g3_atmosphere_apply_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_atmosphere_apply_fragment.glsl
+@@ -176,9 +176,17 @@
+         color = vec4(sun, 1.0);
+         return;
+     }
+-    // The sun's glow under the fog (so the fog veils it a little, as it does the patches, drawn before), then the fog over
+-    // the scene, then the haze over that: premultiplied, alpha what of the scene is covered
+-    color = vec4(hazeColor * haze + (fogColor * fog + sun * (1.0 - fog)) * (1.0 - haze) + sunColor * (shaft * shaftGain),
+-                 1.0 - (1.0 - fog) * (1.0 - haze));
++    // The shafts are the air's contrast: the air in the shadow of a house or a tree dims what is seen through it, and the
++    // lit air adds only a little of the sun's colour. Most of the air is lit (the shaft value is near 1 over most of the
++    // screen), so adding the sun's colour wherever the air was lit laid an even veil of light over the whole picture: the
++    // washed-out, too-white look (HGSS's New Bark at 13:00 lost a fifth of its saturation to it; 2026-11-27)
++    // (only with the shafts' march made this frame: without it there is no shaft value to go by)
++    float shade = useShafts == 1 ? shaftGain * 1.5 * (1.0 - shaft) : 0.0;
++    vec3 glow = sunColor * (shaft * shaftGain * 0.3);
++    // The dimming under the fog, then the sun's glow under the fog (so the fog veils it a little, as it does the patches,
++    // drawn before), then the fog over the scene, then the haze over that: premultiplied, alpha what of the scene is
++    // covered or dimmed
++    color = vec4(hazeColor * haze + (fogColor * fog + sun * (1.0 - fog)) * (1.0 - haze) + glow,
++                 1.0 - (1.0 - shade) * (1.0 - fog) * (1.0 - haze));
+ }
+ )""
+--- a/libraries/sim/src/shaders/g3_edge_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_edge_fragment.glsl
+@@ -4,8 +4,10 @@
+ // The DS's edge marking (DISP3DCNT bit 5), after the frame's polygons are drawn: a pixel of an
+ // opaque polygon whose left, right, upper or lower neighbour, one DS pixel away, has another
+ // polygon ID and is farther away takes the edge colour of its own polygon ID (table entry
+-// ID / 8). Outside the 3D viewport and where no opaque polygon was drawn, the neighbour is the
+-// clear plane: CLEAR_COLOR's polygon ID, behind everything.
++// ID / 8). Where no opaque polygon was drawn, the neighbour is the clear plane: CLEAR_COLOR's
++// polygon ID, behind everything. Past the screen's own edges there is nothing to compare with, so
++// nothing is outlined along them: the DS outlines a polygon there (one DS pixel), which at 6x is a
++// 6-pixel frame around HGSS's overworld, which turns edge marking on (2026-11-27).
+ //
+ // With anti-aliasing (DISP3DCNT bit 4) the DS gives an edge pixel half coverage: half the edge
+ // colour over what is behind the polygon there. Here that is the farther neighbour (across the
+@@ -35,9 +37,12 @@
+ 
+ bool EdgeAgainst(ivec2 p, int polygonId, int depth)
+ {
++    if (!Inside(p)) {
++        return false; // the screen's edge: no outline along it
++    }
+     int otherId = clearPolygonId;
+     int otherDepth = 65536;
+-    if (Inside(p)) {
++    {
+         ivec4 other = Attributes(p);
+         if (other.a != 0) {
+             otherId = other.r >> 2;
+--- a/libraries/sim/src/shaders/g3_highlight_apply_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_highlight_apply_fragment.glsl
+@@ -4,12 +4,14 @@
+ // Enhanced graphics' sun highlights, second pass: at full resolution what the first pass found. Drawn twice: mode 0 brightens
+ // the pixel's own colour (the blend multiplies and adds: dst * (1 + light)), mode 1 adds the sun's colour for the sprites'
+ // rim. One texel of the light texture is a DS pixel, never filtered, so the light keeps the pixel grid. The rim is found
+-// here, at full resolution: a sprite's pixel whose neighbour one sprite pixel (pixelStep) toward the sun isn't the
+-// sprite's. Worked out on the DS's grid, which a running sprite crosses in small steps, it flickered from frame to frame;
+-// this way it moves with the sprite's own pixels.
++// here, per screen pixel: a sprite's pixel whose point rimWidth screen pixels toward the sun isn't the sprite's. Worked out
++// on the DS's grid, which a running sprite crosses in small steps, it flickered from frame to frame; a whole sprite pixel
++// wide (pixelStep), it lit the whole top row of some heads, a bright line where their outline is (2026-11-27). A thin
++// band of screen pixels on the outline's outer side reads as a rim at any resolution.
+ uniform sampler2D lightTexture;
+ uniform sampler2D attrTexture; // polygon ID * 4 + 1 for a sprite in r, a set where opaque
+-uniform ivec2 towardSun;       // the sun's way on the screen, in whole steps (-1, 0 or 1 each)
++uniform vec2 sunDir;           // the sun's way on the screen, unit length (framebuffer pixels: y up)
++uniform int rimWidth;          // the rim's width in framebuffer pixels
+ uniform ivec2 origin;
+ uniform int pixelStep;
+ uniform int mode;
+@@ -69,10 +71,21 @@
+     } else {
+         ivec2 f = ivec2(gl_FragCoord.xy);
+         // (a: the first pass's mark, near a sprite; most of the screen stops here, on one read of a small texture)
+-        if (light.a < 0.5 || !SpriteAt(f) || SpriteAt(f + towardSun * pixelStep)) {
++        if (light.a < 0.5 || !SpriteAt(f)) {
+             discard;
+         }
+-        color = vec4(sunColor * 0.4, 1.0);
++        // The outer pixel of the band is the brightest; nearer the sprite's inside it fades, so the rim's edge is soft
++        // toward the sprite rather than a hard second outline
++        float rim = 0.0;
++        for (int i = 1; i <= rimWidth && rim == 0.0; i++) {
++            if (!SpriteAt(f + ivec2(floor(sunDir * float(i) + 0.5)))) {
++                rim = 1.0 - float(i - 1) / float(rimWidth + 1);
++            }
++        }
++        if (rim == 0.0) {
++            discard;
++        }
++        color = vec4(sunColor * (0.4 * rim), 1.0);
+     }
+ }
+ )""
+--- a/libraries/sim/src/shaders/g3_water_apply_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_water_apply_fragment.glsl
+@@ -14,6 +14,9 @@
+ uniform float time;              // seconds, for the ripple
+ uniform vec3 waterTint;
+ uniform int debugMask;           // SIM_WATER_DEBUG: the mask and the shore distances drawn as colour
++// The mirror's lean with the sun (screen pixels sideways per pixel of the mirror's reach; the same way as the sprites'
++// shadows, scaled: 0 at noon), so the reflections are angled by the hour (the owner's ask, 2026-11-27)
++uniform float lean;
+ // The planar mirror (the scene drawn mirrored about the water's level, g3_water_mirror_*.glsl), in place of the shore
+ // search and the copy of the frame: each water pixel shows what lies at its own place in the mirror image
+ uniform int planar;
+@@ -22,6 +25,18 @@
+ uniform sampler2D attrTexture;   // the 3D's attributes (r: polygon ID * 4 + 1 for a sprite), in framebuffer pixels
+ out vec4 color;
+ 
++// How much a colour is foam or a sparkle on the water: bright and nearly colourless (HGSS's shores have a band of white
++// foam inside the water tiles; the deep water is a saturated blue). Such pixels keep their own colour: the foam was
++// painted over with the bank's reflection (the milky shores of HGSS's ponds, 2026-11-27)
++float Foam(vec3 c)
++{
++    float hi = max(c.r, max(c.g, c.b));
++    float lo = min(c.r, min(c.g, c.b));
++    float saturation = (hi - lo) / max(hi, 0.001);
++    float luma = dot(c, vec3(0.299, 0.587, 0.114));
++    return smoothstep(0.62, 0.8, luma) * (1.0 - smoothstep(0.2, 0.4, saturation));
++}
++
+ // The water mask at a pixel of the viewport (the mask is in framebuffer pixels)
+ bool WaterAt(ivec2 local)
+ {
+@@ -96,8 +111,9 @@
+     // The ripple: whole DS pixels sideways, a DS row at a time counted from the shore (so it moves with the scene)
+     int row = shore / pixelStep;
+     int ripple = int(floor(sin(time * 2.4 + float(row) * 0.85) * 1.5 + 0.5));
+-    // Mirrored about the edge between the last water pixel and the shore's first
+-    ivec2 source = local + ivec2(ripple * pixelStep, 2 * shore - 1);
++    // Mirrored about the edge between the last water pixel and the shore's first, leaning with the sun by whole DS pixels
++    int leanSteps = int(floor(lean * float(2 * shore) / float(pixelStep) + 0.5));
++    ivec2 source = local + ivec2((ripple + leanSteps) * pixelStep, 2 * shore - 1);
+     ivec2 size = textureSize(sceneTexture, 0);
+     if (source.x < 0 || source.x >= size.x || source.y >= size.y) {
+         discard;
+@@ -120,6 +136,9 @@
+     // cut off in a hard line there, and popped in as a shore came into view walking onto a map (Route 204's ponds)
+     float edge = clamp(float(size.y - 1 - source.y) / float(8 * pixelStep), 0.0, 1.0);
+     float k = strength * clamp(fade, 0.0, 1.0) * edge;
++    // (the copy holds the water's own rows too: it starts at the water's bounds; the foam itself is never mirrored, being
++    // inside the mask: WaterAt(source) above)
++    k *= 1.0 - Foam(texelFetch(sceneTexture, local, 0).rgb);
+     color = vec4(mix(scene.rgb, waterTint, 0.25), k);
+ }
+ )""

@@ -539,3 +539,129 @@ Order: infrastructure + time-of-day, then sprite shadows, then water, then leave
   Duo/Thor; the player's lamp shadow (not clearly visible in the one shot beside a lamp, where the follower stands);
   HGSS's own reflections (`hasReflection` billboards) beside ours; the 17:00 streak; other HGSS lamps and fog maps (only
   Ilex); the Gen 5 battle and bag screens with the effects on (the update gets NULL there, as in Platinum, not shot).
+- **Tuning for the 1.0.0 (2026-11-27, SinjohDS), `libntr_enhanced_tuning.patch` (both wraps, after `libntr_wide_shift`;
+  Goldenrod's own `libntr_wide_edge_bg0` moved after it) and port-common's `enhanced_scene.c`.** The owner's six points,
+  fixed once in the shared code for both games. **First, Goldenrod never had `libntr_enhanced_duo.patch`:** HGSS on the
+  Duo ran without the Duo fixes (empty 2D layers fetched, 2D-only screens composited at full size, no band above the
+  screen for the water's mirror, no `app-log.txt`). It is now in Goldenrod's wrap at the Platinum fork's place; both
+  checkouts were checked against their patch lists applied to a fresh export.
+  **Test hours:** HGSS's own day and night follow the PC's clock, so a desktop test at 3:00 showed night colours under
+  the enhanced 13:00 (the first before/after numbers mixed the two). `LIBNTR_TEST_HOUR=H` (libntr's RTC) starts a test
+  run's clock at H:00; pass it with `-Hour` (the session's runner sets both).
+  1. **The border on every screen edge (HGSS, the Duo):** the edge marking (HGSS's overworld turns it on) treated what is
+     past the screen's edges as the clear plane, so every polygon reaching an edge was outlined there: one DS pixel, a
+     6-pixel frame at 6x, lightened by the haze. It showed with the effects off too whenever anti-aliasing is off (the
+     band above the screen had hidden the top edge). The screen's own edges are no longer outlined
+     (`g3_edge_fragment.glsl`). Checked: HGSS New Bark at 4x, the outer DS pixel on the left, right and bottom was flat
+     grey (130,132,132) before and is the scene after.
+  2. **The rim per screen pixel:** the rim looked one sprite pixel (a whole DS pixel) toward the sun, so on heads whose top
+     row is the outline the whole row turned light (the cap's outline in New Bark). It now looks along the sun's own
+     direction on the screen (not the nearest of 8 steps) `rimWidth` screen pixels away (a third of a DS pixel, at least
+     one: 1 at 4x, 2 at 6x), brightest on the outer pixel. Checked at 9:00, 13:00, 17:00 at 4x: the outline row stays dark
+     with a one-pixel light edge. The rim is drawn only inside the sprites' rectangles on the screen (one scissored draw
+     each; libntr records them as the sprites are submitted, `G3SIM_TakeSpriteRects`), not over the whole screen:
+     Jubilife's shots with and without (`SIM_SPRITE_RECTS=0`, `debug.eterna.spriterects 0`) differ only by an NPC that walked.
+  3. **Too light and white:** measured on HGSS (New Bark, Route 30, Goldenrod at 13:00, every effect on, 4x): the
+     Atmosphere pass alone lifted brightness by about a fifth and took a fifth of the saturation (the highlights, glow
+     and grade moved the numbers by less than 2). Its shafts were near 1 over almost the whole screen
+     (`SIM_ATMOSPHERE_DEBUG=1` averaged 252 of 255), so adding the sun's colour wherever the air was lit laid an even veil
+     over everything; the day haze (a fifth of a near-white sky colour) added more. Now the shafts dim the air in shadow
+     (alpha `shaftGain * 1.5 * (1 - shaft)`, only when the shafts were marched this frame) and add only 0.3 of the old glow; the day haze is 0.12 of a grey-blue
+     (0.74, 0.76, 0.80), the morning haze 0.24. Morning and day are slightly warm (grade keys 7:00 255/224/196, 9:00
+     255/240/220, 12:00 255/247/234, 16:00 255/243/226). Numbers of record (luminance / saturation / mean R-B, top screen, 4x, the game's clock pinned to
+     the hour with `LIBNTR_TEST_HOUR`; before = the same tree without this change): HGSS New Bark, effects off at 13:00
+     164/117/10; 6:00 125/94/1 -> 123/96/3; 9:00 187/96/13 -> 163/114/33; 13:00 186/97/10 -> 167/112/23; 17:00
+     167/124/77 -> 148/136/76; 22:00 82/119/-58 -> 82/119/-57 (night unchanged). Route 30 and Goldenrod City move the same
+     way (13:00: 172/102/14 -> 154/116/26 and 166/87/49 -> 148/105/62). Platinum at 13:00: Canalave's canal off 149/100/-43,
+     before 167/80/-39, after 147/90/-23; Route 204's ponds 165/112/-42, 179/92/-35, 160/96/-21; Jubilife 129/56/-2,
+     154/44/-3, 135/36/11 (brightness back near off; its saturation goes lower: the warm tint takes the blue out of its
+     bluish-grey streets, which reads as greyer; judged fine by eye in the shots). With Atmosphere off and Fog or Forest
+     sunlight on (Eterna Forest, Ilex Forest at 13:00) before and after are identical, and so are all the shots at 22:00.
+     At 6x in widescreen (the Duo's settings, 1920x1080) the grey frame (5 to 6 pixels) is gone.
+  4. **HGSS's shores:** the water mask (`SIM_WATER_DEBUG=1`) covers HGSS's white foam band at the banks, so the mirror
+     flipped about the foam's top and painted the foam over with the bank's reflection (a milky purple band where the
+     white foam should be). A water pixel that is bright and nearly colourless (foam, a sparkle) now keeps its own colour
+     (`Foam()` in `g3_water_apply_fragment.glsl`, reading the pixel's own colour from the copy of the frame, which starts
+     at the water's rows). The foam itself was never mirrored (it is inside the mask, and the mirror skips water), so
+     reflections of other pale things (white walls, stone) are untouched. Checked on New Bark's pond at 13:00. **Not changed:** how
+     strongly a pond mirrors the bright grass above it (the top half of New Bark's pond still greys a little): every
+     water body does that, and the owner called the others fine.
+  5. **Reflections angled by the sun (owner's choice of direction, 2026-11-27: with the shadows):** the mirror leans
+     sideways by whole DS pixels with the sprites' shadows' lean (`G3SIM_SunShearX`, times 4/3 for pixels, times 0.5):
+     left in the morning, right in the evening, straight at noon; eased in and out with the sun's strength, so none at
+     night or indoors (the lean itself keeps growing after dusk and flips at midnight). The copy of the frame is widened by the lean's reach.
+     `SIM_WATER_LEAN=<scale>` (0 straight, negative the other way). The planar mirror (`SIM_WATER_METHOD=planar`) doesn't
+     lean. Checked on Canalave's canal (the bridge's truss in the water moves with the hour) and New Bark's pond.
+  6. **Performance:** the perf log line (`debug.eterna.perflog 1`, `LIBNTR_PERF_LOG=1`) now gives each enhanced pass's GPU
+     time, so the Duo can be timed from `app-log.txt` without the settings screen. **Baseline, SinjohDS build 18 on the
+     Duo** (HGSS's library without the Duo patch), Violet City, `debug.eterna.hour 13`, every effect on, 6x: 60 fps, game
+     60/60; GPU 3D 1.9, top screen 4.3, bottom 2.6 ms; shadows 1.2 (map CPU 0.4), highlights 1.5, atmosphere 0.7, glow
+     0.4, water/grade/lamps 0 (about 12.6 ms of GPU). Expected from the Duo patch alone (measured in Eterna on
+     2026-11-25): top 4.3 -> 3.9 (empty layers skipped), bottom 2.6 -> 0.1 (2D-only screens at 256x192). The rim's
+     rectangles take a full-resolution pass away from the highlights (A/B on the device: `debug.eterna.spriterects 0`).
+     **Costs added:** the warm daytime grade makes the grade pass run by day (it was neutral and skipped from 9:00 to
+     16:00): one full-resolution multiply, to be timed. **Not measured:** SinjohDS build 21 (`thor-dev-egt/apk/sinjohds-21.apk`, the
+     final code; 19 and 20 were earlier states) was not installed: the Duo dropped off wireless adb, and the owner chose
+     to leave the device checks for later. The border, rim and colours are also
+     unchecked on the device. The four changed shaders pass `glslangValidator` as GLSL ES 3.20.
+  Tests of record (win64, final builds of both games, before = a build of the same trees without this change, all 32
+  passing): Goldenrod `enhanced_scene.txt` before/after at 6, 9, 13, 17 and 22, effects off at 13, widescreen at 6x;
+  `enhanced_forest.txt` with Atmosphere off; Eterna `enhanced_water`, `enhanced_ponds`, `enhanced_jubilife` before/after/off
+  at 13, `enhanced_water` at 22, `enhanced_posts` at 9 and 17, `enhanced_fog` with Atmosphere off. Shots in
+  `S:\goldenrod-eterna\thor-dev-egt\test-shots\*-R-*`. The four changed shaders pass `glslangValidator` as GLSL ES 3.20.
+  **Not done:** anything on the Duo (above); the reflections' look over bright banks (New Bark's pond still greys a little
+  under the grass it mirrors); the planar mirror's lean.
+- 2026-11-27, **baked reflections** (`libntr_enhanced_water_bake.patch`, both games; the owner asked for reflections that
+  stay put and don't fade when what they mirror leaves the screen). `SIM_WATER_METHOD=baked` (Android:
+  `debug.eterna.watermethod baked`); **opt-in (owner's decision, 2026-11-27): the screen flip with its band stays the default.**
+  - **How:** the land and buildings (the shadow casters, captured whole before clipping) and the water's own polygons
+    are drawn into a 1024x1024 bake: an orthographic copy of the game's view (the camera's axes, depth = view
+    distance), fixed to the world, not to the screen. Its window snaps to a 64-texel world grid and covers the water plus
+    84 texels above and 44 to each side; the texel is the view's scale at the water on quarter-octave steps, held while
+    within a third of an octave (without that it flipped between 1.0 and 1.19 every few frames and rebaked each time).
+    Three passes per bake: the scene, the water mask, then the shore offset (the march shader run once on the bake).
+    Each frame `g3_water_apply_fragment.glsl` puts the pixel back in view space from its depth, finds its bake texel
+    and reads the shore offset there, then does the flip, the ripple, the sun's lean and the foam rule as before. So the
+    per-frame cost is texture reads; the march and the band are gone. A rebake happens when the water or the window's
+    grid cell changes, or the camera turns, and every 240 frames regardless (doors, animated tiles); not on a zoom (the
+    bake holds view positions, the same at any zoom: HGSS's camera zooming back out of a house rebaked every frame of it
+    until that was dropped from the test). Platinum keeps the props within reach
+    (`EnhancedScene_WantsOffScreenCasters`, now also true when baked) so the bake has them. GPU memory: about 10 MB
+    (RGBA8 + two R8 + 24-bit depth at 1024²). `SIM_WATER_BAKE_LOG=1` logs each bake.
+  - **Rebakes:** Route 204's ponds standing (`enhanced_ponds_top`) 6 bakes, walking past them (`enhanced_walk_ponds`) 2;
+    HGSS's `enhanced_scene` (New Bark, Route 30, Goldenrod) 11, most of them the 240-frame refresh, a few 16 frames
+    apart while new water tiles come into the loaded area; the same script at 6x widescreen 13.
+  - **On the way:** the bake now puts back the depth function it changes, as the planar mirror does. (The thin light
+    lines seen across New Bark in some shots are the game's own wind effect, intentional per the owner, not the bake's:
+    they show on some frames whatever the water method.) `SIM_WATER_DEBUG=3` with the bake shows what the water mirrors
+    (unfaded, no ripple; magenta where there is nothing).
+  - **Checked (win64, 4x unless said):** Route 204's ponds at 13:00 and 22:00 (the trees above the far pond keep their
+    reflection after they leave the screen, where the screen flip's fades out and the band's is faint); the walk past
+    them; Canalave's canal (the bridge, its railing and trusses in the bake, `SIM_WATER_DEBUG=3`; the railing's
+    reflection sits a few texels lower than the flip's: the orthographic copy, below); HGSS's New Bark, Route 30 and
+    Goldenrod at 13:00, 22:00 and 6x widescreen. Shots: `thor-dev-egt/test-shots/*baked*`, comparisons
+    `thor-dev-egt/cmp-*.png`.
+  - **What it lacks next to the screen flip:** the reflected land has no sun shadows, highlights or lamps (the people's
+    and Pokémon's reflections are the game's own, as with every method); it is an orthographic copy, so at the screen's far edges a perspective
+    camera's lean of tall things differs slightly; animated scenery is frozen until the next rebake (at most 4 s).
+  - **Not measured:** its cost on the Duo (one bake is three passes at 1024²; expected to cost less per frame than the
+    march it replaces, unmeasured).
+- 2026-11-27, **only what stands up is mirrored** (the screen flip, the default; in `libntr_enhanced_water_bake.patch`).
+  The owner saw Cherrygrove's shore drawn wrong: the waves washing up the beach and missing reflections. The flip mirrors
+  whatever lies above the water on the screen, so the flat beach was mirrored as if it stood up: pale patches of sand in
+  the sea, cut off in steps where the coast steps (the sea beside them, with only sea above, mirrors nothing), and jagged
+  pale streaks on the waves washing up the sand that changed every frame. Now each mirrored pixel is weighed by the slope
+  from the shore's first pixel to it (`ViewAt` in `g3_water_apply_fragment.glsl`: view positions from the attributes'
+  depth and the game's camera; height along the world's up over the distance back): no reflection under 0.6, full from
+  1.0 (`SIM_WATER_STAND="low high"`, `"0 0"` for the old flip), and none within 1 to 3 units of the shore's height.
+  Measured with `SIM_WATER_DEBUG=4` (red: rise, green: slope, blue: below the shore): Cherrygrove's beach rises 2 to 8
+  units over a couple of tiles (slope about 0.3); rocks, cliffs and trees are steeper than 1. Test:
+  Goldenrod `tests/scripts/enhanced_cherrygrove.txt`.
+  - **Checked (win64, 4x, 13:00):** Cherrygrove (the sand patches and the streaks on the waves are gone, the rocks and
+    cliffs still mirrored); Route 204's ponds and their top view, unchanged; New Bark's pond no longer greys under the
+    grass it mirrored (left open in the 1.0.0 tuning).
+  - **Changed beyond Cherrygrove, kept as is (owner's decision, 2026-11-27):** Canalave's canal no longer mirrors the bridge's flat deck
+    (from above a deck shows its underside in the water, not its top); the railing's posts and the trusses still show.
+    `SIM_WATER_STAND="0 0"` brings the deck back.
+  - **Not changed:** the baked method (the bake keeps no depth to measure the slope with); reflections still end in
+    vertical lines where a coast steps sideways (the flip searches straight up the screen).
