@@ -231,6 +231,9 @@ move before M3, which edits it in both copies. Total: about 10-13 sessions.
   `onPause`, moves itself to the main display if opened on the lower panel (`singleTask`), and finishes once a game
   starts, so a closed game returns to Cocoon rather than to the picker. `SecondaryScreen.lowerDisplay` and
   `hideSystemBars` are shared with the picker.
+- **Casting (2026-11-28, untested on a device):** `lowerDisplay` takes the lowest-id usable display, not the first of
+  `DISPLAY_CATEGORY_PRESENTATION`, which lists a cast or HDMI display before the built-in panel. On a two-screen
+  handheld the TV is left to mirror the top screen.
 - **Duo lower screen fixed**: the window left out the hidden system bar's space, so the game got 1280x912 of the
   1280x960 panel (side bars, a white band). `hideSystemBars` now lays the window out under the bars and cutouts
   (`setDecorFitsSystemWindows(false)`, cutout mode ALWAYS, black background). This affects Eterna and Goldenrod too,

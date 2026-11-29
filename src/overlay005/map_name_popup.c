@@ -41,9 +41,9 @@ static void MapNamePopUp_LoadAreaGfx(MapNamePopUp *mapPopUp, u8 bgLayer, u16 til
 static void MapNamePopUp_Reset(MapNamePopUp *mapPopUp);
 static void MapNamePopUp_SetBgConfig(MapNamePopUp *mapPopUp, BgConfig *bgConfig);
 static void SysTask_MapNamePopUpWindow(SysTask *task, void *data);
-static void MapNamePopUp_DrawWindowFrame(MapNamePopUp *mapPopUp, s32 strWidth);
+static void MapNamePopUp_DrawWindowFrame(MapNamePopUp *mapPopUp, Window *window, s32 strWidth);
 static void MapNamePopUp_StartSlideOut(MapNamePopUp *mapPopUp);
-static void MapNamePopUp_PrintMapName(MapNamePopUp *mapPopUp, const String *string);
+static void MapNamePopUp_PrintMapName(MapNamePopUp *mapPopUp, Window *window, const String *string);
 
 #ifdef SDK_PORT
 // Nuzlocke mode: the area's catch status in a second toast at the top right (port/nuzlocke_toast.h), in the free right
@@ -60,39 +60,117 @@ static int PortToastTextWidth(const char *text, void *context)
     return Font_CalcStringWidth(FONT_SYSTEM, context, 0);
 }
 
+static NuzlockeToast sPortToast;
+
+// The area's toast into sPortToast. FALSE: nothing to show here
+static BOOL PortBuildNuzlockeToast(u16 location)
+{
+    String *string = String_Init(24, HEAP_ID_FIELD1);
+    const BOOL built = NuzlockeToast_Build(&sPortToast, location, PORT_TOAST_TOP, PORT_TOAST_H, PortToastTextWidth, string);
+    String_Free(string);
+    return built;
+}
+
+// sPortToast into a window, its pixels moved dx
+static void PortBlitNuzlockeToast(Window *window, int dx)
+{
+    const int right = sPortToast.left + sPortToast.width;
+    for (int y = 0; y < NUZLOCKE_TOAST_HEIGHT; y++) {
+        for (int x = sPortToast.left, end; x < right; x = end) {
+            const u8 color = sPortToast.pixels[y][x];
+            for (end = x + 1; end < right && sPortToast.pixels[y][end] == color; end++) {
+            }
+            if (color != 0) {
+                Window_FillRectWithColor(window, color, dx + x, y, end - x, 1);
+            }
+        }
+    }
+    String *string = String_Init(24, HEAP_ID_FIELD1);
+    for (int i = 0; i < 2; i++) {
+        const NuzlockeToastText *word = &sPortToast.words[i];
+        PortToastTextWidth(word->text, string);
+        Text_AddPrinterWithParamsAndColor(window, FONT_SYSTEM, string, dx + word->x, word->y,
+            TEXT_SPEED_NO_TRANSFER, TEXT_COLOR(word->color, NUZLOCKE_TOAST_SHADOW_COLOR, 0), NULL);
+    }
+    String_Free(string);
+}
+
+static void PortLoadToastPalette(void)
+{
+    DC_FlushRange(sPortToast.palette, sizeof(sPortToast.palette));
+    GX_LoadBGPltt(sPortToast.palette, PLTT_OFFSET(PORT_TOAST_PLTT), sizeof(sPortToast.palette));
+}
+
 // After the name is printed (printing copies the window, which puts its own palette back on all its tiles)
 static void PortDrawNuzlockeToast(MapNamePopUp *mapPopUp)
 {
-    static NuzlockeToast sToast;
-    String *string = String_Init(24, HEAP_ID_FIELD1);
-
-    if (NuzlockeToast_Build(&sToast, (u16)mapPopUp->entryID, PORT_TOAST_TOP, PORT_TOAST_H, PortToastTextWidth, string)) {
-        const int left = NUZLOCKE_TOAST_TILE_X * 8;
-        for (int y = 0; y < NUZLOCKE_TOAST_HEIGHT; y++) {
-            for (int x = 0, end; x < NUZLOCKE_TOAST_WIDTH; x = end) {
-                const u8 color = sToast.pixels[y][x];
-                for (end = x + 1; end < NUZLOCKE_TOAST_WIDTH && sToast.pixels[y][end] == color; end++) {
-                }
-                if (color != 0) {
-                    Window_FillRectWithColor(&mapPopUp->window, color, left + x, y, end - x, 1);
-                }
-            }
-        }
-        for (int i = 0; i < 2; i++) {
-            const NuzlockeToastText *word = &sToast.words[i];
-            PortToastTextWidth(word->text, string);
-            Text_AddPrinterWithParamsAndColor(&mapPopUp->window, FONT_SYSTEM, string, left + word->x, word->y,
-                TEXT_SPEED_NO_TRANSFER, TEXT_COLOR(word->color, NUZLOCKE_TOAST_SHADOW_COLOR, 0), NULL);
-        }
+    if (PortBuildNuzlockeToast((u16)mapPopUp->entryID)) {
+        PortBlitNuzlockeToast(&mapPopUp->window, NUZLOCKE_TOAST_TILE_X * 8);
         Window_CopyToVRAM(&mapPopUp->window);
         Bg_ChangeTilemapRectPalette(mapPopUp->bgConfig, BG_LAYER_MAIN_3, NUZLOCKE_TOAST_TILE_X, 0, NUZLOCKE_TOAST_WIDTH / 8,
             NUZLOCKE_TOAST_HEIGHT / 8, PORT_TOAST_PLTT);
         Bg_CopyTilemapBufferToVRAM(mapPopUp->bgConfig, BG_LAYER_MAIN_3);
-        DC_FlushRange(sToast.palette, sizeof(sToast.palette));
-        GX_LoadBGPltt(sToast.palette, PLTT_OFFSET(PORT_TOAST_PLTT), sizeof(sToast.palette));
+        PortLoadToastPalette();
     }
+}
 
-    String_Free(string);
+// The held toasts' windows use the pop-up graphic's tile range, free while the menu is open (the sliding pop-up's own
+// window shares its tiles with the start menu's)
+#define PORT_PIN_NAME_TILE   BASE_TILE_MAP_TRANSITION_DROPDOWN
+#define PORT_PIN_STATUS_TILE (PORT_PIN_NAME_TILE + POPUP_SIZE_TILES)
+#define PORT_PIN_NAME_LEFT   4 // the name box's left pixel: the status box under it starts there too
+
+void MapNamePopUp_PortPin(MapNamePopUp *mapPopUp, int mapHeaderID, int row)
+{
+    MapNamePopUp_PortUnpin(mapPopUp);
+    // A sliding pop-up goes first: it scrolls the whole layer
+    if (mapPopUp->task != NULL) {
+        MapNamePopUp_Hide(mapPopUp);
+    }
+    const u32 textID = MapHeader_GetMapLabelTextID(mapHeaderID);
+    if (textID == 0) {
+        return;
+    }
+    const u32 windowID = MapHeader_GetMapLabelWindowID(mapHeaderID);
+    mapPopUp->windowID = windowID != 0 ? windowID - 1 : 0;
+    mapPopUp->entryID = textID;
+    mapPopUp->portRow = row;
+    mapPopUp->portPinned = TRUE;
+
+    Window_Add(mapPopUp->bgConfig, &mapPopUp->portName, BG_LAYER_MAIN_3, 0, row, POPUP_WIDTH_TILES, POPUP_HEIGHT_TILES, 7,
+        PORT_PIN_NAME_TILE);
+    const u32 strWidth = MapHeader_LoadString(mapPopUp->msgLoader, mapPopUp->entryID, mapPopUp->string);
+    MapNamePopUp_DrawWindowFrame(mapPopUp, &mapPopUp->portName, strWidth);
+    MapNamePopUp_PrintMapName(mapPopUp, &mapPopUp->portName, mapPopUp->string);
+
+    mapPopUp->portHasStatus = PortBuildNuzlockeToast((u16)textID);
+    if (mapPopUp->portHasStatus) {
+        const int room = NUZLOCKE_TOAST_WIDTH - sPortToast.width;
+        const int left = room < PORT_PIN_NAME_LEFT ? room : PORT_PIN_NAME_LEFT;
+        mapPopUp->portStatusLeft = left;
+        mapPopUp->portStatusWidth = sPortToast.width;
+        Window_Add(mapPopUp->bgConfig, &mapPopUp->portStatus, BG_LAYER_MAIN_3, 0, row + POPUP_HEIGHT_TILES,
+            NUZLOCKE_TOAST_WIDTH / 8, NUZLOCKE_TOAST_HEIGHT / 8, PORT_TOAST_PLTT, PORT_PIN_STATUS_TILE);
+        Window_FillTilemap(&mapPopUp->portStatus, 0);
+        PortBlitNuzlockeToast(&mapPopUp->portStatus, left - sPortToast.left);
+        Window_CopyToVRAM(&mapPopUp->portStatus);
+        PortLoadToastPalette();
+    }
+}
+
+void MapNamePopUp_PortUnpin(MapNamePopUp *mapPopUp)
+{
+    if (!mapPopUp->portPinned) {
+        return;
+    }
+    mapPopUp->portPinned = FALSE;
+    Window_ClearAndCopyToVRAM(&mapPopUp->portName);
+    Window_Remove(&mapPopUp->portName);
+    if (mapPopUp->portHasStatus) {
+        mapPopUp->portHasStatus = FALSE;
+        Window_ClearAndCopyToVRAM(&mapPopUp->portStatus);
+        Window_Remove(&mapPopUp->portStatus);
+    }
 }
 #endif
 
@@ -121,7 +199,7 @@ static void MapNamePopUp_LoadAreaGfx(MapNamePopUp *mapPopUp, u8 bgLayer, u16 til
     Heap_Free(ptr);
 }
 
-static void MapNamePopUp_DrawWindowFrame(MapNamePopUp *mapPopUp, s32 strWidth)
+static void MapNamePopUp_DrawWindowFrame(MapNamePopUp *mapPopUp, Window *window, s32 strWidth)
 {
     int marginSize = ((strWidth + 8) / 8 * 8) - strWidth;
     int leftMargin = marginSize / 2;
@@ -146,13 +224,13 @@ static void MapNamePopUp_DrawWindowFrame(MapNamePopUp *mapPopUp, s32 strWidth)
     mapPopUp->xOffset = (8 - 4) + xOffset;
 
     MapNamePopUp_LoadAreaGfx(mapPopUp, BG_LAYER_MAIN_3, BASE_TILE_MAP_TRANSITION_DROPDOWN, 7, 0);
-    Window_FillTilemap(&mapPopUp->window, 0);
+    Window_FillTilemap(window, 0);
 
     for (int i = 0; i < POPUP_SIZE_TILES; i++) {
-        Window_BlitBitmapRect(&mapPopUp->window, mapPopUp->charData->pRawData, i * 8, 0, 8, 8, (i % POPUP_WIDTH_TILES) * 8, (i / POPUP_WIDTH_TILES) * 8, 8, 8);
+        Window_BlitBitmapRect(window, mapPopUp->charData->pRawData, i * 8, 0, 8, 8, (i % POPUP_WIDTH_TILES) * 8, (i / POPUP_WIDTH_TILES) * 8, 8, 8);
     }
 
-    Window_CopyToVRAM(&mapPopUp->window);
+    Window_CopyToVRAM(window);
     Heap_Free(mapPopUp->tiles);
 }
 
@@ -219,8 +297,8 @@ static void SysTask_MapNamePopUpWindow(SysTask *task, void *data)
 
                 strWidth = MapHeader_LoadString(mapPopUp->msgLoader, mapPopUp->entryID, mapPopUp->string);
 
-                MapNamePopUp_DrawWindowFrame(mapPopUp, strWidth);
-                MapNamePopUp_PrintMapName(mapPopUp, mapPopUp->string);
+                MapNamePopUp_DrawWindowFrame(mapPopUp, &mapPopUp->window, strWidth);
+                MapNamePopUp_PrintMapName(mapPopUp, &mapPopUp->window, mapPopUp->string);
 #ifdef SDK_PORT
                 PortDrawNuzlockeToast(mapPopUp);
 #endif
@@ -238,10 +316,10 @@ static void SysTask_MapNamePopUpWindow(SysTask *task, void *data)
     }
 }
 
-static void MapNamePopUp_PrintMapName(MapNamePopUp *mapPopUp, const String *string)
+static void MapNamePopUp_PrintMapName(MapNamePopUp *mapPopUp, Window *window, const String *string)
 {
     TextColor color = TEXT_COLOR(3, 2, 0);
-    Text_AddPrinterWithParamsAndColor(&mapPopUp->window, FONT_SYSTEM, string, mapPopUp->xOffset, 8 * 2, TEXT_SPEED_INSTANT, color, NULL);
+    Text_AddPrinterWithParamsAndColor(window, FONT_SYSTEM, string, mapPopUp->xOffset, 8 * 2, TEXT_SPEED_INSTANT, color, NULL);
 }
 
 static void MapNamePopUp_StartSlideOut(MapNamePopUp *mapPopUp)
@@ -257,6 +335,10 @@ MapNamePopUp *MapNamePopUp_Create(BgConfig *bgConfig)
 
     MapNamePopUp_SetBgConfig(mapPopUp, bgConfig);
     MapNamePopUp_CreateWindow(mapPopUp);
+#ifdef SDK_PORT
+    mapPopUp->portPinned = FALSE;
+    mapPopUp->portHasStatus = FALSE;
+#endif
 
     mapPopUp->msgLoader = MessageLoader_Init(MSG_LOADER_LOAD_ON_DEMAND, NARC_INDEX_MSGDATA__PL_MSG, TEXT_BANK_LOCATION_NAMES, HEAP_ID_FIELD1);
     return mapPopUp;
@@ -264,6 +346,9 @@ MapNamePopUp *MapNamePopUp_Create(BgConfig *bgConfig)
 
 void MapNamePopUp_Destroy(MapNamePopUp *mapPopUp)
 {
+#ifdef SDK_PORT
+    MapNamePopUp_PortUnpin(mapPopUp);
+#endif
     MessageLoader_Free(mapPopUp->msgLoader);
     Window_Remove(&mapPopUp->window);
     String_Free(mapPopUp->string);
@@ -290,8 +375,8 @@ void MapNamePopUp_Show(MapNamePopUp *mapPopUp, s32 mapLabelTextID, s32 mapLabelW
         strWidth = MapHeader_LoadString(mapPopUp->msgLoader, mapPopUp->entryID, mapPopUp->string);
         mapPopUp->windowID = mapLabelWindowID;
 
-        MapNamePopUp_DrawWindowFrame(mapPopUp, strWidth);
-        MapNamePopUp_PrintMapName(mapPopUp, mapPopUp->string);
+        MapNamePopUp_DrawWindowFrame(mapPopUp, &mapPopUp->window, strWidth);
+        MapNamePopUp_PrintMapName(mapPopUp, &mapPopUp->window, mapPopUp->string);
 #ifdef SDK_PORT
         PortDrawNuzlockeToast(mapPopUp);
 #endif

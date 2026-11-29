@@ -1116,3 +1116,21 @@ lands in that bag, and TMs are infinite while it is on (*Infinite TM uses* greye
 on). The game-neutral part is shared in the new `gen5/game/` (bridge, rules, widescreen layers, settings parts) with a
 thin adapter per game. The in-battle party is unchanged: BW2's battle list in Gen 5 battles, the game's own otherwise.
 Design, tests and what isn't verified: `gen5-screens.md`, "The party in both games (2026-11-27)".
+
+## The whole party's Exp. Share (2026-11-28)
+
+*Settings > Gameplay > Exp. Share for the whole party* did nothing in BW2's engine, in either game: the engine works out
+EXP itself (`AddExpAndEVs`) and the setting only reached the games' own battle scripts. `Gen5Battle.expShareAll` (both
+bridges, from port-common's `Cheats_ExpShareAll`) now reaches it (`Gen5_PortExpShareAll`, the
+`btl_server_flow_sub.c` patch), by the rule of the games' own engines:
+
+- each Pokémon that faced the defeated one and is standing gets all the base EXP (not divided among them);
+- every other one that can battle (not fainted, not an egg) gets half, at least 1;
+- a held Exp. Share adds nothing;
+- BW2's modifiers (level scaling, traded, Lucky Egg), Less Grinding, the level cap and EVs apply to all of them as to a
+  battler, and level-ups, move learning and evolution after the battle come with BW2's usual path.
+
+One difference from the games' own engines: if every battler has fainted when the foe does (a mutual knock-out), BW2's
+engine still gives the bench its half; Platinum's own engine gives nothing.
+
+Tests: `gen5_exp_share.txt` in both repositories.

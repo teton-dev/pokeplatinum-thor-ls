@@ -12,6 +12,7 @@
 
 #include "field/field_system.h"
 #include "field/field_system_sub2_t.h"
+#include "overlay005/map_name_popup.h"
 #include "overlay005/ov5_021D5EB8.h"
 #include "overlay005/encounter_effect_core.h"
 #include "overlay006/hm_cut_in.h"
@@ -363,9 +364,57 @@ static void AddFloatingWindows(WideLayers *layers, FieldSystem *fieldSystem)
     if (bg->tilemapBuffer == NULL || bg->xOffset != 0 || bg->yOffset != 0) {
         return;
     }
-    const int widthTiles = bg->screenSize == BG_SCREEN_SIZE_512x256 || bg->screenSize == BG_SCREEN_SIZE_512x512 ? 64 : 32;
-    Widescreen_AddFloatingWindows(layers, bg->tilemapBuffer, widthTiles, BG_LAYER_MAIN_3,
+    int widthTiles = bg->screenSize == BG_SCREEN_SIZE_512x256 || bg->screenSize == BG_SCREEN_SIZE_512x512 ? 64 : 32;
+    const u16 *tilemap = bg->tilemapBuffer;
+    // The held area toasts are placed by AddAreaToasts: left out of the windows found here (the first 32x32 block of
+    // either width is the screen)
+    static u16 sWithoutToasts[32 * 24];
+    const MapNamePopUp *popUp = fieldSystem->unk_04 != NULL ? fieldSystem->unk_04->mapPopup : NULL;
+    if (popUp != NULL && popUp->portPinned) {
+        memcpy(sWithoutToasts, tilemap, sizeof(sWithoutToasts));
+        for (int row = popUp->portRow; row < popUp->portRow + 2 * WIDE_TOAST_HEIGHT / 8 && row < 24; row++) {
+            memset(&sWithoutToasts[row * 32], 0, WIDE_NAME_TOAST_WIDTH / 8 * sizeof(u16));
+        }
+        tilemap = sWithoutToasts;
+        widthTiles = 32;
+    }
+    Widescreen_AddFloatingWindows(layers, tilemap, widthTiles, BG_LAYER_MAIN_3,
         StartMenu_PortIsOpen(fieldSystem) ? 0x0F : 0);
+}
+
+// The start menu's left pixel in the 4:3 picture, with its frame (StartMenu_InitMenu's window at tile 20)
+#define START_MENU_LEFT 152
+// The name box's right pixel
+#define NAME_BOX_RIGHT  134
+
+// The area name's pop-up and Nuzlocke mode's catch status, to the wide screen's edges. Held while the start menu is
+// open: the name at the left edge, the status beside the menu where it fits between them, else under the name
+static void AddAreaToasts(WideLayers *layers, FieldSystem *fieldSystem)
+{
+    const MapNamePopUp *popUp = fieldSystem->unk_04 != NULL ? fieldSystem->unk_04->mapPopup : NULL;
+    const int side = Widescreen_SideWidth();
+    if (popUp == NULL || side <= 0) {
+        return;
+    }
+    if (!popUp->portPinned) {
+        if (popUp->task != NULL) {
+            Widescreen_AddAreaToasts(layers, BG_LAYER_MAIN_3);
+        }
+        return;
+    }
+    const u8 bgBit = 1 << BG_LAYER_MAIN_3;
+    const int top = popUp->portRow * 8;
+    Widescreen_AddShift(layers, 0, top, WIDE_NAME_TOAST_WIDTH, WIDE_TOAST_HEIGHT, -side, 0, bgBit, 0);
+    if (!popUp->portHasStatus) {
+        return;
+    }
+    int dx = START_MENU_LEFT - 2 + side - (popUp->portStatusLeft + popUp->portStatusWidth);
+    int dy = -WIDE_TOAST_HEIGHT;
+    if (popUp->portStatusLeft + dx < NAME_BOX_RIGHT - side + 2) {
+        dx = -side;
+        dy = 0;
+    }
+    Widescreen_AddShift(layers, 0, top + WIDE_TOAST_HEIGHT, WIDE_NAME_TOAST_WIDTH, WIDE_TOAST_HEIGHT, dx, dy, bgBit, 0);
 }
 
 void Widescreen_Update(void)
@@ -452,6 +501,7 @@ void Widescreen_Update(void)
     // edges
     if (fieldSystem != NULL && !Gen5BattleShown() && Gear_ActiveBattleSystem() == NULL) {
         AddFloatingWindows(&layers, fieldSystem);
+        AddAreaToasts(&layers, fieldSystem);
     }
     Widescreen_ApplyLayers(wide, &layers);
     EnhancedGraphics_Update(!Gen5BattleShown() && Gear_ActiveBattleSystem() == NULL ? fieldSystem : NULL);

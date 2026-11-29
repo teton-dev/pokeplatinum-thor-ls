@@ -673,3 +673,31 @@ Order: infrastructure + time-of-day, then sprite shadows, then water, then leave
     `SIM_WATER_STAND="0 0"` brings the deck back.
   - **Not changed:** the baked method (the bake keeps no depth to measure the slope with); reflections still end in
     vertical lines where a coast steps sideways (the flip searches straight up the screen).
+- 2026-11-27, **Cherrygrove's yellow lines and Goldenrod's lamp posts** (the owner, on the Duo;
+  `libntr_enhanced_lamp_posts.patch` and `port-common_enhanced_lamp_shadows.patch`, both repos).
+  - **Yellow lines** on the houses while walking up and down: a sloped ledge one DS pixel tall passed the sun
+    highlights' flat test; it covers one row of the DS grid, two or none as the view moves. A surface is now lit only
+    where three pixels of its column are in a line lying in it (`Broad` in `g3_highlight_fragment.glsl`). Shared, so
+    Platinum has it too.
+  - **Lamp glow** half cut off or hiding the globe: libntr draws see-through polygons as they come, ignoring the swap's
+    `GX_SORTMODE_AUTO`. A building's painted shadow (polygon ID 0, as the glow's) came first, so the ID rule cut the
+    glow, and the glow came before the globe (an A3I5 texture), whose pixels it hid. The glow's texture is now drawn
+    after the other see-through polygons with an ID mark of its own (`SIM_SetLampGlowTextures`).
+  - **Post and shadow:** the post's texture also paints a patch of shade and a streak under it. It stayed under the
+    sun's own shadow, and under the ID rule it cut off the post's base. `SIM_SetLampPostTextures`: opaque texels drawn
+    first, free of the rule; see-through ones left out while the sun's shadows are drawn. Named through
+    `EnhancedLampLook.post` (`ko_pole`; HeartGold only). Both lists hold for one frame.
+    The owner then asked for no painted shadow by day at all: it is also left out whenever the lamps are unlit
+    (morning and day by the game's clock, `EnhancedSceneState.lampsUnlit`), whatever the settings. Checked at 05:00,
+    13:00 (effects on, off, sun shadows off), 17:00 and 22:00.
+  - **Tried and dropped:** a screen-wide Y sort near the DS's (melonDS's key). It fixed the lamps but lost the
+    player's shadow in Ilex Forest.
+  - **Checked (win64):** Cherrygrove mid-step (old and new shader) and Goldenrod at 5x widescreen with the Duo's
+    settings, 13:00, 22:00 and the Duo's mix (clock 18 or 22, enhanced hour 13), lamps also with effects off; HGSS
+    `enhanced_scene`, `enhanced_cherrygrove`, `enhanced_forest` at 13, 22 and effects off (differences: the lamps and
+    run-to-run water and windmill animation); Platinum `enhanced_jubilife`, `enhanced_water`, `enhanced_posts` and
+    `gen5_battle`. New tests: Goldenrod `enhanced_lamp_posts.txt`, `enhanced_house_edges.txt`.
+  - **Not checked:** on a device; HeartGold's Gen 5 battles (its Gen 5 scripts stop at "the wild battle couldn't
+    start" in this data folder, which has no imported BW2 files); `ko_pole` is also used by the models next to the
+    lamp in `bm_field.narc` (96 `ko_flag`, 227 `en_light`, 248 `as_light`), not looked at on screen (the texture's
+    only see-through texels are the painted shadow's).

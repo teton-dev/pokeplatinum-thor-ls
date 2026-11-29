@@ -1,0 +1,98 @@
+--- a/include/port/nuzlocke_toast.h
++++ b/include/port/nuzlocke_toast.h
+@@ -31,6 +31,7 @@
+     u8 pixels[NUZLOCKE_TOAST_HEIGHT][NUZLOCKE_TOAST_WIDTH]; // palette indices, 0 transparent
+     u16 palette[16];                                         // BGR555
+     NuzlockeToastText words[2];                              // on one line, or on two beside an icon
++    int left, width; // the box's columns, for a game that places it itself (right-aligned otherwise)
+ } NuzlockeToast;
+ 
+ // A line's width in pixels, in the font the game prints it with
+--- a/src/nuzlocke_toast.c
++++ b/src/nuzlocke_toast.c
+@@ -193,6 +193,8 @@
+     const int widest = NUZLOCKE_TOAST_WIDTH - RIGHT_MARGIN;
+     width = width > widest ? widest : width;
+     const int left = widest - width;
++    toast->left = left;
++    toast->width = width;
+ 
+     RoundRect(toast, left, top, width, height, COLOR_OUTLINE);
+     RoundRect(toast, left + 1, top + 1, width - 2, height - 2, COLOR_BORDER);
+--- a/include/port/widescreen_layers.h
++++ b/include/port/widescreen_layers.h
+@@ -35,9 +35,17 @@
+ // The width of each side of the 4:3 picture in a wide scene, in DS pixels (0 when the scene isn't wide)
+ int Widescreen_SideWidth(void);
+ 
+-// One rectangle of the 4:3 picture moved dx pixels sideways (SIM_WideShift), appended to layers->shifts (ignored once
+-// they are full, or with dx 0)
+-void Widescreen_AddShift(WideLayers *layers, int x, int y, int width, int height, int dx, u8 bgLayers, u8 objPriorities);
++// One rectangle of the 4:3 picture moved dx pixels sideways and dy down (SIM_WideShift), appended to layers->shifts
++// (ignored once they are full, or with dx and dy 0)
++void Widescreen_AddShift(WideLayers *layers, int x, int y, int width, int height, int dx, int dy, u8 bgLayers,
++    u8 objPriorities);
++
++// The area name's box (the left WIDE_NAME_TOAST_WIDTH pixels of a screen-wide strip WIDE_TOAST_HEIGHT high at row 0)
++// to the wide screen's left edge, and Nuzlocke's catch status beside it (the strip's rest) to the right edge.
++// Appended to layers->shifts
++#define WIDE_NAME_TOAST_WIDTH 136
++#define WIDE_TOAST_HEIGHT     40
++void Widescreen_AddAreaToasts(WideLayers *layers, int bgLayer);
+ 
+ // Floating windows: the field's windows that hug the 4:3 picture's left or right edge (the save window, the start menu,
+ // a Yes/No or a money window) go to the wide screen's edge on that side. Found from the layer's tilemap (tilemap: its
+--- a/src/widescreen_layers.c
++++ b/src/widescreen_layers.c
+@@ -31,9 +31,10 @@
+     return (int)((SIM_WidescreenRatio() - 1.0f) * 128.0f);
+ }
+ 
+-void Widescreen_AddShift(WideLayers *layers, int x, int y, int width, int height, int dx, u8 bgLayers, u8 objPriorities)
++void Widescreen_AddShift(WideLayers *layers, int x, int y, int width, int height, int dx, int dy, u8 bgLayers,
++    u8 objPriorities)
+ {
+-    if (layers->shiftCount >= SIM_WIDE_SHIFTS_MAX || width <= 0 || height <= 0 || dx == 0) {
++    if (layers->shiftCount >= SIM_WIDE_SHIFTS_MAX || width <= 0 || height <= 0 || (dx == 0 && dy == 0)) {
+         return;
+     }
+     SIM_WideShift *shift = &layers->shifts[layers->shiftCount++];
+@@ -42,6 +43,7 @@
+     shift->width = (short)width;
+     shift->height = (short)height;
+     shift->dx = (short)dx;
++    shift->dy = (short)dy;
+     shift->bgLayers = bgLayers;
+     shift->objPriorities = objPriorities;
+ }
+@@ -124,11 +126,11 @@
+     const u8 bgBit = (u8)(1 << bgLayer);
+     if (anyLeft) {
+         Widescreen_AddShift(layers, left.left * 8, left.top * 8, (left.right - left.left + 1) * 8, (left.bottom - left.top + 1) * 8,
+-            -side, bgBit, 0);
++            -side, 0, bgBit, 0);
+     }
+     if (anyRight) {
+         Widescreen_AddShift(layers, right.left * 8, right.top * 8, (right.right - right.left + 1) * 8,
+-            (right.bottom - right.top + 1) * 8, side, bgBit, rightObjs);
++            (right.bottom - right.top + 1) * 8, side, 0, bgBit, rightObjs);
+     }
+ }
+ 
+@@ -146,6 +148,14 @@
+     // player's at x 216 to 224, y 98 to 136. The halves of the screen split at y 82 keep the two sides apart.
+     // Other OBJs of this priority are cut where a rectangle ends, so both stop short of the middle: a caught
+     // Pokemon's ball rocks within x 119 to 138; the foes' gauges end by x 113, the player's start at x 142
+-    Widescreen_AddShift(layers, 0, 0, 116, 82, -spread, 0, 1 << 1);
+-    Widescreen_AddShift(layers, 139, 82, 117, 78, spread, 0, 1 << 1);
++    Widescreen_AddShift(layers, 0, 0, 116, 82, -spread, 0, 0, 1 << 1);
++    Widescreen_AddShift(layers, 139, 82, 117, 78, spread, 0, 0, 1 << 1);
+ }
++
++void Widescreen_AddAreaToasts(WideLayers *layers, int bgLayer)
++{
++    const int side = Widescreen_SideWidth();
++    const u8 bgBit = (u8)(1 << bgLayer);
++    Widescreen_AddShift(layers, 0, 0, WIDE_NAME_TOAST_WIDTH, WIDE_TOAST_HEIGHT, -side, 0, bgBit, 0);
++    Widescreen_AddShift(layers, WIDE_NAME_TOAST_WIDTH, 0, 256 - WIDE_NAME_TOAST_WIDTH, WIDE_TOAST_HEIGHT, side, 0, bgBit, 0);
++}

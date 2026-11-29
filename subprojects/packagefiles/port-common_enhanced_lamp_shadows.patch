@@ -1,0 +1,76 @@
+--- a/include/port/enhanced_scene.h
++++ b/include/port/enhanced_scene.h
+@@ -36,6 +36,11 @@
+     const char *texture;
+     float radius;
+     float r, g, b;
++    // The post's texture (A3I5), for a lamp whose `texture` is the glow disc around its head; or NULL. libntr then draws
++    // the glow over the globe, and leaves out the shadow painted in the post's texture while the sun's shadows are drawn
++    // or EnhancedSceneState.lampsUnlit
++    // (SIM_SetLampPostTextures, SIM_SetLampGlowTextures)
++    const char *post;
+ } EnhancedLampLook;
+ 
+ // What the game shows now, once per main loop iteration
+@@ -45,6 +50,7 @@
+     float hour;                          // 0 to 24 (EnhancedScene_Hour)
+     const EnhancedFogLook *fog;          // this map's fog, or NULL
+     const EnhancedSunPatchLook *patches; // this map's forest sunlight, or NULL
++    BOOL lampsUnlit;                     // the game's daytime, its lamps off: no shadow painted under their posts
+ } EnhancedSceneState;
+ 
+ void EnhancedScene_Update(const EnhancedSceneState *state);
+--- a/src/enhanced_scene.c
++++ b/src/enhanced_scene.c
+@@ -86,6 +86,7 @@
+ static float sLampNight = 0.0f;
+ static BOOL sLampsWanted = FALSE;
+ 
++static BOOL sLampsUnlit = FALSE; // the game's daytime (EnhancedSceneState)
+ // This frame's lamps in the world (from libntr once the land is drawn), for the sprites' shadows
+ typedef struct {
+     float x, y, z, radius;
+@@ -252,6 +253,27 @@
+     }
+ }
+ 
++// The lamps' posts and their glows, by day too (the posts' painted shadows, and glows with the lamp light off)
++static void SendLampParts(const NNSG3dResTex *const *sets, int setCount, const EnhancedLampLook *lamps, int lampCount)
++{
++    u32 posts[SIM_LAMP_PART_TEXTURES_MAX], glows[SIM_LAMP_PART_TEXTURES_MAX];
++    int postCount = 0, glowCount = 0;
++    for (int i = 0; sets != NULL && lamps != NULL && i < lampCount; i++) {
++        for (int s = 0; lamps[i].post != NULL && s < setCount; s++) {
++            const u32 post = TextureAddress(sets[s], lamps[i].post);
++            if (post != 0 && postCount < SIM_LAMP_PART_TEXTURES_MAX) {
++                posts[postCount++] = post;
++            }
++            const u32 glow = TextureAddress(sets[s], lamps[i].texture);
++            if (glow != 0 && glowCount < SIM_LAMP_PART_TEXTURES_MAX) {
++                glows[glowCount++] = glow;
++            }
++        }
++    }
++    SIM_SetLampPostTextures(posts, postCount, sLampsUnlit);
++    SIM_SetLampGlowTextures(glows, glowCount);
++}
++
+ // Once the land is drawn: the lamps libntr found, back in the world (the camera's rows are the world's axes in view space:
+ // world = (view - origin) times their transpose), for the sprites drawn after
+ static void TakeFrameLamps(void)
+@@ -682,6 +704,7 @@
+         sGroundSet = TRUE;
+     }
+     SendLampTextures(textureSets, setCount, lamps, lampCount);
++    SendLampParts(textureSets, setCount, lamps, lampCount);
+ }
+ 
+ void EnhancedScene_Update(const EnhancedSceneState *state)
+@@ -695,6 +718,7 @@
+     // Fog and forest sunlight, by map
+     sFog = field ? state->fog : NULL;
+     sPatches = field ? state->patches : NULL;
++    sLampsUnlit = field && state->lampsUnlit;
+     if (sFog != NULL || sPatches != NULL) {
+         sFrames++;
+     } else {

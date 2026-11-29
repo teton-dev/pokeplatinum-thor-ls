@@ -20,7 +20,9 @@ repos), `libntr_setup.patch`, `gen5_rom.cpp` (both games), `slots_rom.cpp` (HGSS
    `android/app/build/outputs/apk/sinjohds/release/app-sinjohds-release.apk`.
 3. Write `whatsnew.txt`: what a player would notice, at most 8 short lines, no headings. The update prompt shows it
    (cut at 8 lines / 600 characters; without it, the start of the release notes).
-4. Publish (the owner, or with their say-so): a GitHub release tagged `v<versionName>`, not a draft or pre-release,
+4. GPLv3 (pokebw2): the APK must be built from committed trees; push both game repos and tag each `v<versionName>`
+   (`THIRD_PARTY_LICENSES.md` points there for the source). A change of the pokebw2 commit is recorded there too.
+5. Publish (the owner, or with their say-so): a GitHub release tagged `v<versionName>`, not a draft or pre-release,
    with the APK (any name ending `.apk`) and `whatsnew.txt` as assets. A line `SHA-256: <hex>` in the notes is checked
    against the download.
 

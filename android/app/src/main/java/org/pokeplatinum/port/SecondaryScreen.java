@@ -120,25 +120,24 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
      * device. Also used by SinjohDS's launcher for its game list.
      */
     static Display lowerDisplay(DisplayManager displayManager, int ownId) {
-        Display[] candidates = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
-        if (candidates.length == 0) {
-            // Some handhelds don't flag their second panel as a presentation display
-            candidates = displayManager.getDisplays();
-        }
-        for (Display display : candidates) {
+        // The lowest id: a built-in panel's, since a display added later, such as a TV being cast to, gets a higher one.
+        // Not getDisplays(DISPLAY_CATEGORY_PRESENTATION): that lists wireless, HDMI and virtual displays before built-in
+        // ones, so casting moved the lower screen to the TV, which then no longer mirrored the top screen
+        Display lowest = null;
+        for (Display display : displayManager.getDisplays()) {
             int id = display.getDisplayId();
             if (id == ownId || id == Display.DEFAULT_DISPLAY) {
                 continue;
             }
-            if (!display.isValid() || display.getState() == Display.STATE_OFF) {
-                continue;
+            if (!display.isValid() || (display.getFlags() & Display.FLAG_PRIVATE) != 0) {
+                continue; // gone, or someone else's virtual display (screen recorders, casting apps)
             }
-            if ((display.getFlags() & Display.FLAG_PRIVATE) != 0) {
-                continue; // someone else's virtual display (screen recorders, casting apps)
+            if (lowest == null || id < lowest.getDisplayId()) {
+                lowest = display;
             }
-            return display;
         }
-        return null;
+        // This one or none: while a handheld's panel is off (as it can be at app start), a TV must not stand in
+        return lowest != null && lowest.getState() != Display.STATE_OFF ? lowest : null;
     }
 
     private void update() {
@@ -163,6 +162,9 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
             presentation = new ScreenPresentation(activity, target);
             presentation.show();
             log("Bottom screen on display " + target.getDisplayId() + " (" + target.getName() + ")");
+            if (activity instanceof PlatinumActivity) {
+                ((PlatinumActivity) activity).settingsRehome();
+            }
         } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException e) {
             // The display went away while we were choosing it; the listener will retry
             log("Could not show the bottom screen: " + e);
@@ -171,17 +173,19 @@ final class SecondaryScreen implements DisplayManager.DisplayListener {
     }
 
     private void dismiss() {
-        if (presentation != null) {
-            presentation.releaseOverlay();
+        ScreenPresentation closing = presentation;
+        if (closing != null) {
+            // Cleared first: otherwise settingsOrphaned puts the settings back into the window being closed
+            presentation = null;
+            closing.releaseOverlay();
             if (activity instanceof PlatinumActivity) {
                 ((PlatinumActivity) activity).settingsOrphaned();
             }
             try {
-                presentation.dismiss();
+                closing.dismiss();
             } catch (RuntimeException ignored) {
                 // already gone with its display
             }
-            presentation = null;
         }
     }
 

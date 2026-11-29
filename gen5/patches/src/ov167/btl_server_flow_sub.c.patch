@@ -1,16 +1,46 @@
 --- a/src/ov167/btl_server_flow_sub.c
 +++ b/src/ov167/btl_server_flow_sub.c
-@@ -534,7 +534,8 @@
+@@ -508,7 +508,8 @@
+     // An Exp. Share takes half the experience, split among the mons that hold one
+     for (i = 0; i < numMons; i++) {
+         mon = GetBattleMonFromParty(party, i);
+-        if (!IsFainted(mon) && GetBattleMonHeldItem(mon) == ITEM_EXP_SHARE) {
++        // The port: the whole party's Exp. Share (below) takes the held item's place
++        if (!Gen5_PortExpShareAll() && !IsFainted(mon) && GetBattleMonHeldItem(mon) == ITEM_EXP_SHARE) {
+             numExpShare++;
+         }
+     }
+@@ -534,7 +535,12 @@
              numStanding++;
          }
      }
 -    exp = baseExp / numStanding;
 +    // The port: the DS divides by zero to 0 (no mon that faced the defeated one is standing); x86 traps
 +    exp = numStanding != 0 ? baseExp / numStanding : 0;
++    // The port: with the whole party's Exp. Share (Gen 6 style), each gets all of it, as in Platinum's engine
++    if (Gen5_PortExpShareAll()) {
++        exp = baseExp;
++    }
      if (exp == 0) {
          exp = 1;
      }
-@@ -575,6 +576,9 @@
+@@ -549,6 +555,15 @@
+             }
+         }
+     }
++    // The port: and the rest of the party that can battle (no egg, not fainted) half
++    if (Gen5_PortExpShareAll()) {
++        shareExp = baseExp / 2 != 0 ? baseExp / 2 : 1;
++        for (i = 0; i < numMons; i++) {
++            if (entries[i].exp == 0 && CanPokemonBattle(GetBattleMonFromParty(party, i))) {
++                entries[i].exp = shareExp;
++            }
++        }
++    }
+     for (i = 0; i < numMons; i++) {
+         entry = &entries[i];
+         if (entries[i].exp != 0) {
+@@ -575,6 +590,9 @@
              if (entry->exp > 100000) {
                  entry->exp = 100000;
              }
@@ -20,7 +50,7 @@
          }
      }
      for (i = 0; i < numMons; i++) {
-@@ -634,6 +638,10 @@
+@@ -634,6 +652,10 @@
      u32 field;
      u32 total;
  
@@ -31,7 +61,7 @@
      species = GetBattleMonSpecies(defeated);
      form = GetBattleMonStat(defeated, BATTLEMON_FORM);
      for (i = 0; i < 6; i++) {
-@@ -770,6 +778,11 @@
+@@ -770,6 +792,11 @@
          if (ItemGetParam(item, 0xf) == 4) {
              if (ThrowBall(flow, mon, item)) {
                  BattleClient_SubItem(flow->mainModule, clientId, item);
@@ -43,7 +73,7 @@
              }
              return FALSE;
          }
-@@ -879,6 +892,12 @@
+@@ -879,6 +906,12 @@
          }
      }
      if (BtlSetup_GetBattleType(flow->mainModule) == BTL_TYPE_WILD) {
@@ -56,7 +86,7 @@
          if (targetPos != BTL_POS_NONE) {
              caught = CheckBallCapture(flow, mon, target, item, &shakes, &critical);
              if (caught) {
-@@ -899,6 +918,82 @@
+@@ -899,6 +932,82 @@
      return FALSE;
  }
  
@@ -139,7 +169,7 @@
  // Whether a ball catches its target, with how many times it shakes and whether it was a critical capture
  static BOOL CheckBallCapture(BtlServerFlow *flow, BattleMon *mon, BattleMon *target, u16 item, u8 *shakes,
                               u8 *critical) {
-@@ -924,7 +1019,8 @@
+@@ -924,7 +1033,8 @@
      }
      species = GetBattleMonSpecies(target);
      form = GetBattleMonStat(target, BATTLEMON_FORM);
@@ -149,7 +179,7 @@
      rate = (u32)FX_MUL(rate, GetBallCaptureMod(flow, mon, target, item)) / maxHP;
      switch (GetBattleMonStatus(target)) {
      case CONDITION_SLEEP:
-@@ -1041,6 +1137,12 @@
+@@ -1041,6 +1151,12 @@
              return FX32_CONST(5);
          }
          break;

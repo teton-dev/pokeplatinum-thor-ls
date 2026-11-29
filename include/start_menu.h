@@ -32,6 +32,9 @@ typedef struct StartMenu {
     FieldMoveContext fieldMoveContext;
     void *taskData;
     void *additionalTaskContext;
+#ifdef SDK_PORT
+    struct MapNamePopUp *portMapPopUp; // the area toasts held while the menu is open
+#endif
 } StartMenu;
 
 enum StartMenuState {

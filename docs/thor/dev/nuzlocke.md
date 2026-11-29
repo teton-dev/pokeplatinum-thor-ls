@@ -418,3 +418,36 @@ Taken as defaults, to change if the owner says otherwise:
 - Rare Candies (and other level-raising items) don't work past the cap, like EXP.
 - Gift Pokémon that offer a nickname (the starter among them) must be named too, not only caught ones. The owner
   (2026-11-14): No to the offer just asks again.
+
+## Toasts in X's menu, and at the wide screen's edges (2026-11-28)
+
+Owner's request, both games.
+
+- **Widescreen:** the area name goes to the left edge, the catch status to the right edge (the sliding pop-up too).
+- **X's menu:** both are held, still, while the menu is open, and again on returning to it from the Bag, party and so
+  on. They go when the menu closes or another screen takes over. Indoor maps show them too (the name's area). With
+  Nuzlocke mode off, only the name shows.
+- **Save:** Platinum hides them (its save window takes the top left); HGSS keeps them (its save is on the bottom
+  screen and the bar stays).
+- **Platinum's placement:** its menu covers the top right, so the status goes beside the menu on the name's row where it
+  fits (16:9), and under the name where it doesn't (4:3). In the Safari Zone and Pal Park both sit under the ball count.
+- **HGSS:** the menu is a bar along the bottom, so the held toasts sit where the pop-up does.
+
+How:
+
+- Platinum: `MapNamePopUp_PortPin` / `PortUnpin` (`map_name_popup.c`), from `StartMenu_InitMenu` and `StartMenu_Close`.
+  The held windows use the pop-up graphic's tile range (the sliding pop-up's own window shares tiles with the menu's).
+  `widescreen.c` `AddAreaToasts` places them and leaves them out of the floating-window finder.
+- HGSS: `FieldDrawMapName_PortPin` / `PortUnpin` (`draw_map_name.c`), from the menu bar's draw and removal
+  (`start_menu.c`).
+- Shared: `Widescreen_AddAreaToasts` (`port-common_toast_edges.patch`); `SIM_WideShift.dy`
+  (`libntr_wide_shift_dy.patch`), which lets the status move up beside the menu.
+- A frame uses at most 4 moved rectangles (`SIM_WIDE_SHIFTS_MAX`): Platinum's menu in the Safari Zone uses all 4
+  (menu, ball count, name, status), and any further one would be dropped silently.
+
+Tested on the desktop (win64), widescreen on and off, `toast_menu.txt` in each game. Also shot once with scratch
+scripts: Platinum's limited and missed (icon) toasts in the menu, a Pokemon Center in each game, and the Safari layout
+with the Safari flag forced by a temporary build line (not a real Safari Game); X pressed during a border crossing's
+pop-up (both games); a Platinum signpost before and after the menu (the status toast borrows its palette). Both wraps'
+patch stacks were applied to fresh exports of their pins and matched the built trees. Not checked: Android and the devices,
+Pal Park, the Union Room and Colosseum menus, HGSS's Safari Zone and Bug Contest, window sizes other than 16:9 and 4:3.

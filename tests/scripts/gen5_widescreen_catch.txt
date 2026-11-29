@@ -1,0 +1,22 @@
+# The ball on the ground after a catch in BW2's engine, in widescreen (SecondaryScreen=true Widescreen=true): it must
+# be whole (the HP gauges' sideways shift once cut it in two). From the turtwig fixture.
+gen5-import
+gen5-battles on
+mash A until free
+item 1 2
+wild 399 2
+until battle
+until command
+wait 60
+touch 40 180
+wait 60
+touch 192 48
+wait 60
+touch 64 33
+wait 60
+touch 108 175
+wait 350
+stillshot ball-landed
+wait 60
+stillshot ball-lying
+exit

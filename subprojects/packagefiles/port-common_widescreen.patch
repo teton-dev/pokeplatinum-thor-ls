@@ -73,7 +73,7 @@
 +#endif
 --- /dev/null
 +++ b/src/widescreen_layers.c
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,151 @@
 +// Widescreen, the game-neutral part of the game side: see include/port/widescreen_layers.h
 +#include "port/widescreen_layers.h"
 +
@@ -219,7 +219,9 @@
 +        return;
 +    }
 +    // btlv_gauge.c's places: the foes' gauges centred at x 44 to 48, y 20 to 58 (singles, doubles, triples), the
-+    // player's at x 216 to 224, y 98 to 136. The halves of the screen split at y 82 keep the two sides apart
-+    Widescreen_AddShift(layers, 0, 0, 128, 82, -spread, 0, 1 << 1);
-+    Widescreen_AddShift(layers, 128, 82, 128, 78, spread, 0, 1 << 1);
++    // player's at x 216 to 224, y 98 to 136. The halves of the screen split at y 82 keep the two sides apart.
++    // Other OBJs of this priority are cut where a rectangle ends, so both stop short of the middle: a caught
++    // Pokemon's ball rocks within x 119 to 138; the foes' gauges end by x 113, the player's start at x 142
++    Widescreen_AddShift(layers, 0, 0, 116, 82, -spread, 0, 1 << 1);
++    Widescreen_AddShift(layers, 139, 82, 117, 78, spread, 0, 1 << 1);
 +}

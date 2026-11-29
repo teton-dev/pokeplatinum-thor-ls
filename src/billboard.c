@@ -325,6 +325,12 @@ static void AllocResourcesAndAppendBillboard(Billboard *billboard, const Billboa
 
     Billboard_ResetVRAMTransfer(list, billboard);
     Billboard_AllocTextureAndSetModel(billboard, resources);
+#ifdef SDK_PORT
+    // The animation starts at frameNum, which in a reused billboard is still its last sprite's (Billboard_Reset
+    // keeps it; it is only reset below). A sprite with fewer textures then has none for that frame: the DS uploads
+    // garbage, the port crashed
+    billboard->frameNum = 0;
+#endif
     Billboard_InitAnimAndRequestTransfer(list, billboard, resources);
 
     if (billboard->state == BILLBOARD_STATE_INITIALIZED) {

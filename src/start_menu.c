@@ -52,6 +52,10 @@
 #include "journal.h"
 #include "mail.h"
 #include "map_header.h"
+#ifdef SDK_PORT
+#include "field/field_system_sub2_t.h"
+#include "overlay005/map_name_popup.h"
+#endif
 #include "map_object.h"
 #include "menu.h"
 #include "message.h"
@@ -536,6 +540,15 @@ static void StartMenu_InitMenu(FieldTask *fieldTask)
     StartMenu *menu = FieldTask_GetEnv(fieldTask);
     u32 optionCount = StartMenu_MakeOptionList(menu, menu->options);
 
+#ifdef SDK_PORT
+    // The map's name and Nuzlocke's catch status stay up while the menu is open, under the Safari or Park Ball count
+    // where there is one
+    const BOOL ballCount = SystemFlag_CheckSafariGameActive(SaveData_GetVarsFlags(fieldSystem->saveData))
+        || SystemFlag_CheckInPalPark(SaveData_GetVarsFlags(fieldSystem->saveData));
+    menu->portMapPopUp = fieldSystem->unk_04->mapPopup;
+    MapNamePopUp_PortPin(menu->portMapPopUp, fieldSystem->location->mapHeaderID, ballCount ? 6 : 0);
+#endif
+
     Window_Add(fieldSystem->bgConfig, &menu->primaryWindow, BG_LAYER_MAIN_3, 20, 1, 11, optionCount * 3, 12, BASE_TILE_MESSAGE_WINDOW - 11 * 22);
     LoadStandardWindowGraphics(fieldSystem->bgConfig, BG_LAYER_MAIN_3, BASE_TILE_STANDARD_WINDOW_FRAME, 11, STANDARD_WINDOW_FIELD, HEAP_ID_FIELD2);
     Window_DrawStandardFrame(&menu->primaryWindow, TRUE, BASE_TILE_STANDARD_WINDOW_FRAME, 11);
@@ -616,6 +629,9 @@ static u32 StartMenu_MakeOptionList(StartMenu *menu, u8 *listOut)
 
 static void StartMenu_Close(StartMenu *menu)
 {
+#ifdef SDK_PORT
+    MapNamePopUp_PortUnpin(menu->portMapPopUp);
+#endif
     StartMenu_FreeSprites(menu);
     Menu_Free(menu->menu, NULL);
     StringList_Free(menu->menuOptions);

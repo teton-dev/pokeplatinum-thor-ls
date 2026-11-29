@@ -1,0 +1,205 @@
+--- a/include/simulator/sim.h
++++ b/include/simulator/sim.h
+@@ -228,6 +228,17 @@
+ // While the game draws its land and buildings: the faint shadow polygons they carry (alpha 12 of 31 or less, untextured or
+ // 4-colour) aren't drawn, as the sun's shadows take their place (only while SIM_SetEnhancedSun's strength is above 0)
+ void SIM_SetHideBuiltInShadows(BOOL hide);
++// A street lamp's two textures (VRAM addresses, as SIM_LampTexture's), for the 3D frame they are given in.
++// Posts: an A3I5 texture of a post with a shadow painted on the ground under it. Its opaque texels are drawn first and
++// are free of the DS's polygon ID rule (which is for see-through pixels; the painted patch cut off the post's own base,
++// drawn after it with the same ID). Its see-through texels aren't drawn while the built-in shadows are hidden, or with
++// hidePaintedShadow (the game's daytime, the lamps unlit).
++// Glows: the see-through disc around a lamp's head. Drawn after the other see-through polygons, so over the globe, and not
++// cut where a building's painted shadow of the same polygon ID lies behind it. (libntr draws see-through polygons as
++// they come, where the DS sorts them by their height on the screen; the lamps alone are put right.)
++#define SIM_LAMP_PART_TEXTURES_MAX 8
++void SIM_SetLampPostTextures(const u32 *textureOffsets, int count, BOOL hidePaintedShadow);
++void SIM_SetLampGlowTextures(const u32 *textureOffsets, int count);
+ // Enhanced graphics' sun shadow map: polygons drawn while it is set cast too (besides the land and buildings drawn under
+ // SIM_SetHideBuiltInShadows): models the game draws apart from its land, like signposts
+ void SIM_SetSunCasters(BOOL casts);
+--- a/libraries/sim/src/g3_draw.cpp
++++ b/libraries/sim/src/g3_draw.cpp
+@@ -39,6 +39,8 @@
+ 	u32 vertsCount;
+ 	bool shadow; // a sprite's sun shadow (Enhanced graphics): drawn after the other translucent items, once per pixel
+ 	float shadowParams[8]; // the shadow's: s0, ds, tb, dt of the sprite's texture rectangle, then shift slope, feet fraction, alpha
++	bool lampPost, lampGlow; // drawn with a lamp's post or glow texture (SIM_SetLampPostTextures, SIM_SetLampGlowTextures)
++	bool dropSoftTexels;     // a lamp post's painted shadow, while the built-in shadows are hidden
+ } g3_draw_item_t;
+ 
+ G3SIM_Vertex_t s_G3DrawVerts[G3_DRAW_MAX_VERTS];
+@@ -176,6 +178,45 @@
+ extern "C" int G3SIM_SpriteDrawing(void);
+ extern "C" int G3SIM_HideBuiltInShadows(void);
+ 
++typedef struct {
++	u32 offsets[SIM_LAMP_PART_TEXTURES_MAX];
++	int count;
++} G3SIM_TextureList_t;
++static G3SIM_TextureList_t s_LampPostTextures, s_LampGlowTextures;
++static bool s_HideLampPostShadow = false;
++
++static void G3SIM_SetTextureList(G3SIM_TextureList_t *list, const u32 *textureOffsets, int count)
++{
++	list->count = count < SIM_LAMP_PART_TEXTURES_MAX ? count : SIM_LAMP_PART_TEXTURES_MAX;
++	for(int i = 0; i < list->count; i++) {
++		list->offsets[i] = textureOffsets[i];
++	}
++}
++
++extern "C" void SIM_SetLampPostTextures(const u32 *textureOffsets, int count, BOOL hidePaintedShadow)
++{
++	s_HideLampPostShadow = hidePaintedShadow != FALSE;
++	G3SIM_SetTextureList(&s_LampPostTextures, textureOffsets, count);
++}
++
++extern "C" void SIM_SetLampGlowTextures(const u32 *textureOffsets, int count)
++{
++	G3SIM_SetTextureList(&s_LampGlowTextures, textureOffsets, count);
++}
++
++static bool G3SIM_InTextureList(const G3SIM_TextureList_t *list, const G3SIM_TexImageParam_t *param)
++{
++	if(param->textureFormat == GX_TEXFMT_NONE) {
++		return false;
++	}
++	for(int i = 0; i < list->count; i++) {
++		if(list->offsets[i] == param->textureOffset) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ // Enhanced graphics' water mask: the polygons the game submits under SIM_SetPolygonTag, kept for the frame's water pass
+ #define G3_MASK_MAX_VERTS 6000
+ static G3SIM_Vertex_t s_G3MaskVerts[G3_MASK_MAX_VERTS];
+@@ -533,6 +574,10 @@
+ 
+ 		//Copy over the texImageParam
+ 		memcpy(&item->texImageParam, &s_texImageParam, sizeof(G3SIM_TexImageParam_t));
++		item->lampPost = s_texImageParam.textureFormat == GX_TEXFMT_A3I5
++		                 && G3SIM_InTextureList(&s_LampPostTextures, &s_texImageParam);
++		item->lampGlow = G3SIM_InTextureList(&s_LampGlowTextures, &s_texImageParam);
++		item->dropSoftTexels = item->lampPost && (s_HideLampPostShadow || G3SIM_HideBuiltInShadows());
+ 
+ 		//Allocate and copy the verts
+ 		item->verts = (G3SIM_Vertex_t*)(malloc(sizeof(G3SIM_Vertex_t) * s_G3DrawCurVertIdx));
+@@ -645,18 +690,21 @@
+ 	//TODO sort the items by Z coordinate
+ 
+ 
+-	//Draws all the translucent objects that were deferred to the end of the frame.
+-	for(int i=0; i<s_G3DrawItemListCount; i++) {
+-		g3_draw_item_t * item = &s_G3DrawItemList[i];
+-		if(item->shadow) {
+-			continue; // after the others, below
++	//Draws all the translucent objects that were deferred to the end of the frame, the lamps' glows after the rest.
++	for(int n=0; n < 2 * (int)s_G3DrawItemListCount; n++) {
++		const bool glows = n >= (int)s_G3DrawItemListCount;
++		g3_draw_item_t * item = &s_G3DrawItemList[n % s_G3DrawItemListCount];
++		if(item->shadow || item->lampGlow != glows) {
++			continue; // (a sprite's shadow: after all these, below)
+ 		}
+ 		// Each with its own culling and depth test: GL has those of the last polygon attributes
+ 		// the frame set, which culled polygons drawn without culling (Black 2 and White 2's
+ 		// battle particles)
+ 		G3SIM_ApplyCullAndDepth(&item->polygonAttr);
++		// (a glow's mark is its own, so only another glow of its polygon ID keeps it off a pixel)
++		const int idMark = (item->polygonAttr.polygonId & 0x3F) + 1 + (item->lampGlow ? 0x80 : 0);
+ 		if(idRule) {
+-			glStencilFunc(GL_NOTEQUAL, (item->polygonAttr.polygonId & 0x3F) + 1, 0xFF);
++			glStencilFunc(GL_NOTEQUAL, idMark, 0xFF);
+ 		}
+ 		if(item->textureId != 0){
+ 			glActiveTexture(GL_TEXTURE0);
+@@ -678,7 +726,17 @@
+ 		glBindVertexArray(s_G3DrawVertexArray);
+ 		glBindBuffer(GL_ARRAY_BUFFER, s_G3DrawVertexBuffer);
+ 		G3SIM_UploadVerts(item->verts, item->vertsCount);
++		if(idRule && item->lampPost) {
++			// Its opaque texels first, whatever was marked
++			glStencilFunc(GL_ALWAYS, idMark, 0xFF);
++			glProgramUniform1i(g3shaderProgramID, G3SIM_Uniform("opaqueTexelsOnly"), 1);
++			glDrawArrays(GL_TRIANGLES,0, item->vertsCount);
++			glStencilFunc(GL_NOTEQUAL, idMark, 0xFF);
++			sG3Draws++;
++		}
++		glProgramUniform1i(g3shaderProgramID, G3SIM_Uniform("opaqueTexelsOnly"), item->dropSoftTexels ? 1 : 0);
+ 		glDrawArrays(GL_TRIANGLES,0, item->vertsCount);
++		glProgramUniform1i(g3shaderProgramID, G3SIM_Uniform("opaqueTexelsOnly"), 0);
+ 		sG3Draws++;
+ 		sG3DrawSerial++;
+ 
+@@ -737,6 +795,9 @@
+ 		G3SIM_ApplyCullAndDepth(&s_curPolygonAttr);
+ 	}
+ 	s_G3DrawItemListCount = 0;
++	// The lamps' textures were this frame's: a battle's or a menu's may sit at the same addresses
++	s_LampPostTextures.count = 0;
++	s_LampGlowTextures.count = 0;
+ 
+ 	// Texture packs reloaded or switched: textures are made again from here on (nothing
+ 	// drawn uses the old ones any more)
+--- a/libraries/sim/src/shaders/g3_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_fragment.glsl
+@@ -4,6 +4,7 @@
+ uniform sampler2D myTexture;
+ uniform int useTexture;
+ uniform int polygonMode;
++uniform int opaqueTexelsOnly; // a lamp post: its first pass, or its painted shadow left out (SIM_SetLampPostTextures)
+ uniform int useFog;
+ uniform vec4 fogColor;
+ uniform float fogDepthBoundary[32];
+@@ -75,7 +76,8 @@
+         } else {
+             shadedColor = texture(myTexture, fragTexCoord);
+         }
+-        if( texture(myTexture, fragTexCoord).a < 0.05) {
++        float texelAlpha = texture(myTexture, fragTexCoord).a; // (an A3I5 texel's full alpha decodes to 248 of 255)
++        if( texelAlpha < 0.05 || (opaqueTexelsOnly == 1 && texelAlpha < 0.9)) {
+             discard;
+         }
+     } else {
+--- a/libraries/sim/src/shaders/g3_highlight_fragment.glsl
++++ b/libraries/sim/src/shaders/g3_highlight_fragment.glsl
+@@ -102,6 +102,27 @@
+     return dot(n, -here) < 0.0 ? -n : n;
+ }
+ 
++// Whether p lies on a stretch of the surface at least three DS pixels tall: some three pixels of its column that hold it
++// are in a line, and the line lies in its plane. A narrow sloped ledge (one or two DS pixels) is not: as the view moves it
++// covers one row of the DS grid, two or none, and lit it blinked as a yellow line on house fronts (2026-11-27)
++bool Broad(ivec2 p, float dist, vec3 here, vec3 n)
++{
++    float footprint = 2.0 * dist / (float(dsSize.y) * projection.y); // a DS pixel's size at this distance
++    for (int start = -2; start <= 0; start++) {
++        vec3 a, b, c;
++        if (!Usable(p + ivec2(0, start), dist, a) || !Usable(p + ivec2(0, start + 1), dist, b)
++            || !Usable(p + ivec2(0, start + 2), dist, c)) {
++            continue;
++        }
++        vec3 along = c - a;
++        float len = length(along);
++        if (len > 1e-4 && abs(dot(n, along)) < 0.15 * len && length(cross(along, b - a)) < 0.3 * footprint * len) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ void main()
+ {
+     ivec2 p = ivec2(gl_FragCoord.xy);
+@@ -123,8 +144,8 @@
+             vec3 n = Normal(p, dist, here, 1, ok1);
+             vec3 n2 = Normal(p, dist, here, 2, ok2);
+             shown = n * 0.5 + 0.5;
+-            // Flat (the same normal at two reaches) and not the ground
+-            if (building && ok1 && ok2 && dot(n, n2) > 0.985 && dot(n, upView) < 0.9) {
++            // Flat (the same normal at two reaches), not the ground, and not a narrow ledge
++            if (building && ok1 && ok2 && dot(n, n2) > 0.985 && dot(n, upView) < 0.9 && Broad(p, dist, here, n)) {
+                 vec3 eye = normalize(-here);
+                 vec3 halfway = normalize(toSun + eye);
+                 float facing = max(dot(n, toSun), 0.0);

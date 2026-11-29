@@ -338,7 +338,8 @@ matter:
 - the Repel question `lib/port/repel_prompt.c` (from `PlayerStepEvent_RepelCounterDecrement`, else the game's script);
 - the Exp. Share in `BtlCmd_CalcExpGain` and `Task_GetExp`; the clock set before `GF_InitRTCWork`.
 
-As on Platinum, instant text, instant bars and the Exp. Share act in the game's own battle engine, not in BW2's. Not
+As on Platinum, instant text and instant bars act in the game's own battle engine, not in BW2's. The Exp. Share acts
+in both since 2026-11-28 (`gen5-battles.md`, "The whole party's Exp. Share"). Not
 ported: Platinum's *Field moves without badges* (a cheat; HGSS has no Cheats page). Test:
 `tests/scripts/gameplay_options.txt` and the test command `gameplay`.
 

@@ -93,6 +93,7 @@ static struct {
     int levelCap;
     u32 expMultiplier; // the training rules (1: as the game gives)
     BOOL noEVs;
+    BOOL expShareAll; // Settings > Gameplay's Exp. Share for the whole party
     BOOL critGuard;
     int refusedCount;
     u32 refused[2]; // the personalities of the wild Pokemon a ball can't catch
@@ -405,6 +406,7 @@ int Gen5_BattleBegin(const Gen5Battle *battle, const char *gen5Dir)
     sNuzlocke.levelCap = battle->levelCap;
     sNuzlocke.expMultiplier = battle->expMultiplier > 1 ? (u32)battle->expMultiplier : 1;
     sNuzlocke.noEVs = battle->noEVs != 0;
+    sNuzlocke.expShareAll = battle->expShareAll != 0;
     sNuzlocke.critGuard = battle->critGuard != 0;
     if (!battle->isTrainer && battle->wildCatchRefused) {
         sNuzlocke.refused[sNuzlocke.refusedCount++] = battle->wild.personality;
@@ -1248,6 +1250,11 @@ u32 Gen5_PortScaleExp(u32 exp)
 BOOL Gen5_PortNoEVs(void)
 {
     return sNuzlocke.noEVs;
+}
+
+BOOL Gen5_PortExpShareAll(void)
+{
+    return sNuzlocke.expShareAll;
 }
 
 BOOL Gen5_PortIsDead(u32 personality)

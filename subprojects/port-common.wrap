@@ -34,7 +34,11 @@ directory = port-common
 # port-common_gameplay_options.patch: the words and clock arithmetic of Settings > Gameplay's instant text and bars,
 # field moves without HMs, Use another Repel?, the whole party's Exp. Share and the clock offset (include/port/
 # gameplay_options.h, header only)
-diff_files = port-common_gear_option.patch, port-common_nuzlocke_mode.patch, port-common_enhanced_scene.patch, port-common_widescreen.patch, port-common_text_case.patch, port-common_nuzlocke_toast.patch, port-common_enhanced_fast_forward.patch, port-common_camera_tilt.patch, port-common_training_rules.patch, port-common_concise_text.patch, port-common_gameplay_options.patch
+# port-common_enhanced_lamp_shadows.patch: a lamp's look can name a texture with a painted shadow (EnhancedLampLook)
+# port-common_toast_edges.patch: the area name and Nuzlocke catch status toasts at a wide screen's edges
+# (Widescreen_AddAreaToasts), Widescreen_AddShift's dy, and where the status toast's picture is drawn. Needs
+# libntr_wide_shift_dy.patch
+diff_files = port-common_gear_option.patch, port-common_nuzlocke_mode.patch, port-common_enhanced_scene.patch, port-common_widescreen.patch, port-common_text_case.patch, port-common_nuzlocke_toast.patch, port-common_enhanced_fast_forward.patch, port-common_camera_tilt.patch, port-common_training_rules.patch, port-common_concise_text.patch, port-common_gameplay_options.patch, port-common_enhanced_lamp_shadows.patch, port-common_toast_edges.patch
 
 [provide]
 dependency_names = port_common

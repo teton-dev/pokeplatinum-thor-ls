@@ -252,6 +252,13 @@ public class PlatinumActivity extends SDLActivity {
         }
     }
 
+    /** A new bottom screen is up (after a pause, say): open settings go back onto it. */
+    void settingsRehome() {
+        if (nativeSettings != null && nativeSettings.isOpen()) {
+            placeSettings(true);
+        }
+    }
+
     /** The settings' views are up: the game stays full screen behind them. */
     void nativeSettingsShown() {
         placeSettings(true);

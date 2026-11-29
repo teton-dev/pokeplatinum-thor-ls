@@ -52,6 +52,7 @@
 #include "string_template.h"
 #include "pokemon.h"
 #include "charcode_convert.h"
+#include "port/cheats.h"
 #include "port/gen5_data.h"
 #include "port/gen5_dex_entry.h"
 #include "res/text/bank/battle_strings.h"
@@ -1108,14 +1109,15 @@ static void PcTextToGen5(FieldBattleDTO *dto, Pokemon *wild, unsigned short *des
     StringTemplate_Free(template);
 }
 
-// Nuzlocke mode's rules and the training rules (Less Grinding, the level cap, No EVs), for BW2's engine
-// (gen5/src/runtime.c and its patches)
+// Nuzlocke mode's rules, the training rules (Less Grinding, the level cap, No EVs) and the whole party's Exp. Share,
+// for BW2's engine (gen5/src/runtime.c and its patches)
 static void PortNuzlockeToGen5(FieldBattleDTO *dto)
 {
     const SIM_Config_prj_type *config = SIM_Config_prj_GetConfig();
     sBattle.levelCap = TrainingRules_LevelCap();
     sBattle.expMultiplier = config != NULL && config->lessGrinding ? PORT_LESS_GRINDING_EXP_MULTIPLIER : 1;
     sBattle.noEVs = TrainingRules_NoEVs();
+    sBattle.expShareAll = Cheats_ExpShareAll();
     sBattle.critGuard = NuzlockeMode_CritGuard();
     if (!sBattle.isTrainer) {
         // The catch rule (NuzlockeMode_OnWildBattleStart ran before the battle, in encounter.c)

@@ -1,0 +1,60 @@
+--- a/include/simulator/sim.h
++++ b/include/simulator/sim.h
+@@ -310,6 +310,7 @@
+ // bit n: BGn; objPriorities: OBJ priorities, bit n: priority n) show inside it is drawn dx pixels to the right
+ // (negative: left), over the sides where it lands there, and those layers show nothing where it was. Up to
+ // SIM_WIDE_SHIFTS_MAX; none (count 0) is the default. Not for layers drawn wide (SIM_SetWidescreenSceneOptions).
++// dy moves it down as well (negative: up), for a window that goes beside another rather than under it.
+ #define SIM_WIDE_SHIFTS_MAX 4
+ typedef struct SIM_WideShift {
+   short x;
+@@ -319,6 +320,7 @@
+   short dx;
+   unsigned char bgLayers;
+   unsigned char objPriorities;
++  short dy;
+ } SIM_WideShift;
+ void SIM_SetWidescreenShifts(const SIM_WideShift *shifts, int count);
+ BOOL SIM_IsWidescreenActive(void);
+--- a/libraries/sim/src/sim_main.cpp
++++ b/libraries/sim/src/sim_main.cpp
+@@ -1928,6 +1928,7 @@
+       infos[i * 4 + 0] = shift.dx;
+       infos[i * 4 + 1] = shift.bgLayers & 0x0F;
+       infos[i * 4 + 2] = shift.objPriorities & 0x0F;
++      infos[i * 4 + 3] = shift.dy;
+     }
+     glProgramUniform1i(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideShiftCount"), count);
+     glProgramUniform4iv(g2shaderProgramID, glGetUniformLocation(g2shaderProgramID, "wideShiftRect"), SIM_WIDE_SHIFTS_MAX, rects);
+--- a/libraries/sim/src/shaders/g2_fragment.glsl
++++ b/libraries/sim/src/shaders/g2_fragment.glsl
+@@ -38,7 +38,7 @@
+ // OBJ priorities (bit n: priority n) whose dark edge pixels continue across the sides
+ uniform int wideObjEdgeMask;
+ // Rectangles of the 4:3 picture moved sideways (SIM_SetWidescreenShifts): (x0, y0, x1, y1) in DS pixels, and (dx, BG
+-// layers, OBJ priorities, 0)
++// layers, OBJ priorities, dy)
+ uniform int wideShiftCount;
+ uniform ivec4 wideShiftRect[4];
+ uniform ivec4 wideShiftInfo[4];
+@@ -54,15 +54,16 @@
+     for (int i = 0; i < wideShiftCount; i++) {
+         ivec4 r = wideShiftRect[i];
+         ivec4 info = wideShiftInfo[i];
+-        if (((info.y | (info.z << 4)) & layerBit) == 0 || y < float(r.y) || y >= float(r.w)) {
++        if (((info.y | (info.z << 4)) & layerBit) == 0) {
+             continue;
+         }
+         float from = x - float(info.x);
+-        if (from >= float(r.x) && from < float(r.z)) {
+-            moved = vec2(from / 256.0, c.t);
++        float fromY = y - float(info.w);
++        if (from >= float(r.x) && from < float(r.z) && fromY >= float(r.y) && fromY < float(r.w)) {
++            moved = vec2(from / 256.0, c.t + float(info.w) / 384.0);
+             return 1;
+         }
+-        if (x >= float(r.x) && x < float(r.z)) {
++        if (x >= float(r.x) && x < float(r.z) && y >= float(r.y) && y < float(r.w)) {
+             result = 2;
+         }
+     }

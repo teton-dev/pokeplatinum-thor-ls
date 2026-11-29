@@ -9,8 +9,39 @@ This repository mixes code from several sources under different terms.
 | PC port changes to the decompilation | [cybervisi0n/pokeplatinum](https://github.com/cybervisi0n/pokeplatinum) | None stated | — |
 | [port-common](https://github.com/SilasMayes/port-common) (meson subproject: save slots, autosave, cheats, the Gear UI...) | Silas Mayes | MIT | [licenses/port-common.txt](licenses/port-common.txt) |
 
-*Pokémon* and *Pokémon Platinum* are trademarks and copyrights of Nintendo, Game Freak and Creatures. This
-project is not affiliated with or endorsed by them, or by pret or cybervisi0n.
+SinjohDS also ships HeartGold and SoulSilver, built from
+[teton-dev/pokeheartgold-thor-ls](https://github.com/teton-dev/pokeheartgold-thor-ls):
+
+| Part | Source | License | Text |
+|---|---|---|---|
+| The decompiled game code and data | [pret/pokeheartgold](https://github.com/pret/pokeheartgold) | None. The decompilation carries no license. | — |
+| The fully decompiled tree the port was forked from | [ctrl-cheeb-del/pokeheartgold](https://github.com/ctrl-cheeb-del/pokeheartgold) | None stated | — |
+| The original handheld port | [SilasMayes/pokeheartgold](https://github.com/SilasMayes/pokeheartgold) | None stated | — |
+
+It uses the same port-common and libraries as listed here for Platinum.
+
+*Pokémon*, *Pokémon Platinum*, *Pokémon HeartGold* and *Pokémon SoulSilver* are trademarks and copyrights of
+Nintendo, Game Freak and Creatures. This project is not affiliated with or endorsed by them, or by pret or
+cybervisi0n.
+
+## Gen 5 battles (GPLv3)
+
+Builds with Gen 5 battles (every SinjohDS release, in both its Platinum and HeartGold/SoulSilver libraries) compile in
+code from [fuddlesworth/pokebw2](https://github.com/fuddlesworth/pokebw2), the Black 2 / White 2 decompilation, which
+is licensed under the **GNU General Public License, version 3**:
+[licenses/pokebw2-GPL-3.0.txt](licenses/pokebw2-GPL-3.0.txt). It comes without any warranty. The port changes some of
+pokebw2's files; the changes are the patches in `gen5/patches/`.
+
+This fork's own Gen 5 code in `gen5/` (the patches, the shims and the code between each game and the engine) is also
+under the GNU General Public License, version 3. The artwork in `gen5/art/` is not: see [Artwork](#artwork).
+
+The source of a release:
+
+- [teton-dev/pokeplatinum-thor-ls](https://github.com/teton-dev/pokeplatinum-thor-ls) (with `gen5/`) and
+  [teton-dev/pokeheartgold-thor-ls](https://github.com/teton-dev/pokeheartgold-thor-ls), each tagged with the
+  release's version (`v1.0.0`, ...);
+- [fuddlesworth/pokebw2](https://github.com/fuddlesworth/pokebw2) at commit `2c3961614d`, unmodified;
+- the subprojects those repositories pin in `subprojects/*.wrap`, with the patches applied there.
 
 ## Linked into the builds
 

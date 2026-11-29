@@ -181,6 +181,9 @@ typedef struct Gen5Battle {
     // 0 counts as 1) before the cap, and with noEVs the player's Pokémon gain no EVs
     int expMultiplier;
     int noEVs;
+    // The whole party's Exp. Share (Settings > Gameplay, Gen 6 style): the Pokémon that battled each get all the EXP,
+    // the rest that can battle half, and a held Exp. Share adds nothing
+    int expShareAll;
     int critGuard;
     int wildCatchRefused;
     int wild2CatchRefused;

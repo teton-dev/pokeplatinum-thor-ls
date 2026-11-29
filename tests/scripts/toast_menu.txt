@@ -1,0 +1,47 @@
+# The area name and Nuzlocke mode's catch status toasts: the sliding pop-up, then both held while X's menu is open,
+# through the Bag and back, and gone after Save and after the menu closes (docs/thor/dev/nuzlocke.md). From nuz-normal;
+# run it with widescreen on and off (the check is the shots: with widescreen on, the name at the left edge, the status at
+# the right edge, or beside the start menu while it is open; in 4:3 the status under the name while it is open).
+#
+#   tools/windows/test.ps1 -Script tests/scripts/toast_menu.txt -From nuz-normal -Config 'SecondaryScreen=true Widescreen=true WindowWidth=768 WindowHeight=432'
+
+mash A until free
+wait 200
+item 4 10
+wait 20
+jump 3 180 777
+wait 60
+stillshot popup-a
+wait 30
+stillshot popup-b
+wait 200
+press X
+wait 60
+stillshot menu
+press B
+wait 40
+stillshot closed
+wait 40
+press X
+wait 40
+press DOWN
+wait 10
+press A
+wait 150
+stillshot bag
+press B
+wait 150
+stillshot bag-back
+press DOWN
+wait 10
+press DOWN
+wait 10
+press A
+wait 100
+stillshot save
+press B
+wait 60
+press B
+wait 100
+stillshot save-back
+exit 0

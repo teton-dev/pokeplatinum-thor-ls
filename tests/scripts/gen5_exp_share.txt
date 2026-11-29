@@ -1,0 +1,24 @@
+# Settings > Gameplay's whole-party Exp. Share in Black 2 and White 2's engine (Goldenrod's gen5_exp_share.txt checks
+# the same code by assertion). From turtwig: Turtwig battles; a Bidoof and a fainted Starly don't. A wild level 2
+# Bidoof, A mashed (Turtwig's first move). The checks are the "Gen 5: party N after the battle" lines: with the
+# setting on (-ConfigPrj ExpShareAll=true) Turtwig gains 11 (204 -> 215) and the Bidoof (party 1) 10 (125 -> 135: half's
+# 7, half again as much because `give` makes it another trainer's) and 1 HP EV, the fainted Starly (party 2) and the
+# Togepi egg (party 3) nothing; without it, only Turtwig gains.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/gen5_exp_share.txt -From turtwig -ConfigPrj ExpShareAll=true
+# (after gen5_rom.txt)
+
+gen5-battles on
+mash A until free
+give 399 5
+give 396 5
+faint 2
+egg 175
+party
+wild 399 2
+until battle
+until command
+wait 60
+mash A until free timeout 40000
+party
+exit 0

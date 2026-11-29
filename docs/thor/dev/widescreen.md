@@ -16,7 +16,7 @@ libntr composites the wide frame; the game says each frame what its 2D layers do
 | Edge extension | `SIM_SetWidescreenBgEdgeExtend` (+ mirror, stripe) | static backdrops: the edge columns continue |
 | OBJ wrap / edge | `SIM_SetWidescreenObjWrap` / `ObjEdgeExtend` | weather sprites; BW2's bars |
 | Stamps | `SIM_SetWidescreenStamps` | Platinum's HP-box end caps, HGSS's Pokégear bezel |
-| **Region shift** (new) | `SIM_SetWidescreenShifts` (`libntr_wide_shift.patch`) | rectangles of chosen BG layers / OBJ priorities moved sideways over the sides: floating windows to the edges, HP boxes, BW2's gauges |
+| **Region shift** (new) | `SIM_SetWidescreenShifts` (`libntr_wide_shift.patch`) | rectangles of chosen BG layers / OBJ priorities moved sideways over the sides: floating windows to the edges, HP boxes, BW2's gauges, the area name and catch status toasts (`dy`: `libntr_wide_shift_dy.patch`, [nuzlocke.md](nuzlocke.md)) |
 
 The backdrop colour fills the sides of a wide scene by itself (Platinum's main menu needs nothing more).
 
@@ -48,7 +48,11 @@ so no stale pointer can be left behind. A window touching the message box (one b
 
 `Widescreen_AddGen5GaugeShifts`: the foes' gauges (upper left, OBJ priority 1) 16 DS pixels further left, the
 player's (lower right) 16 further right, in singles and doubles; the party-ball and ability bars (priority 0) stay.
-`GEN5_GAUGE_SPREAD` sets the distance.
+`GEN5_GAUGE_SPREAD` sets the distance. The two rectangles move **every** OBJ of priority 1 in them, BW2's sprite
+effects and the ball on the ground included, so they stop short of the middle (x < 116 and x >= 139): a caught
+Pokemon's ball rocks within x 119 to 138 (shadow included) and was cut in two while they met at x 128 (fixed 2026-11-28). A sprite effect
+that crosses one of those edges would still be cut; giving the gauges an OBJ priority of their own was not tried.
+Test: `gen5_widescreen_catch.txt`.
 
 ## Inventory (16:9 window, 768x432, the win64 build)
 
