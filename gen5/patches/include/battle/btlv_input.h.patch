@@ -1,0 +1,10 @@
+--- a/include/battle/btlv_input.h
++++ b/include/battle/btlv_input.h
+@@ -70,6 +70,7 @@
+     u8 maxPP[4];     // 0x0c
+     u32 pos;         // 0x10  the battle position
+     BOOL noMoveInfo; // 0x14  a move's information can't be shown with L held
++    u8 types[4];     // The port: the types shown (Gen5_PortMoveType)
+ } BtlvInputMoveParam;
+ 
+ // A panel of the target screen, 12 bytes

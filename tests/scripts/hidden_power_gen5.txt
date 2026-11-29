@@ -1,0 +1,100 @@
+# Hidden Power's type with Gen 5 battles and Gen 5 screens on: BW2's Summary (its move list, and the move to learn),
+# move menu (before and after a switch) and battle party list. The same Pokemon as hidden_power.txt: Turtwig Fire,
+# Bidoof Electric. The check is the shots.
+#
+#   tools\windows\test.ps1 -Script tests/scripts/hidden_power_gen5.txt -From turtwig
+gen5-import
+mash A until free
+gen5-screens on
+gen5-battles on
+give 399 12
+lead 1
+teach 237 0
+lead 1
+teach 237 0
+spread 0 37
+spread 1 47
+party
+# The move to learn (a move tutor's Summary) for the Bidoof, which has four moves, and the Move Reminder for an Unown
+# (IV bits 57: Ice) that has forgotten Hidden Power
+lead 1
+teach 33 1
+teach 45 2
+teach 111 3
+lead 1
+app tutor 1 237
+wait 300
+stillshot summary-to-learn
+# Teaching it: the tutor's messages, then BW2's Summary choosing a move to forget (the move to learn below the four),
+# left with B and given up
+press A
+wait 120
+press A
+wait 200
+press A
+wait 200
+press A
+wait 400
+stillshot forget-summary
+press B
+wait 300
+press B
+wait 200
+press B
+wait 200
+press A
+wait 200
+mash A until free timeout 3000
+give 201 12
+lead 2
+teach 33 0
+lead 2
+spread 2 57
+app reminder 2
+wait 300
+stillshot reminder
+press B
+wait 150
+press A
+wait 150
+mash A until free timeout 3000
+wild 396 3
+until battle
+until command timeout 6000
+wait 60
+touch 128 96
+wait 90
+stillshot fight-1
+touch 216 168
+wait 90
+# POKEMON, the Bidoof: its menu, CHECK MOVES, back, SHIFT, its move menu
+touch 216 180
+wait 180
+touch 192 24
+wait 90
+stillshot battle-party
+touch 155 173
+wait 150
+stillshot battle-moves
+touch 236 176
+wait 120
+touch 128 108
+wait 600
+mash B for 120
+wait 1500
+touch 128 96
+wait 150
+stillshot fight-2
+touch 216 168
+wait 120
+mash B touch 128 180 until free timeout 6000
+# The Summary last: it doesn't return to the field from this command
+app summary
+wait 300
+press RIGHT
+wait 120
+stillshot summary-1
+press DOWN
+wait 120
+stillshot summary-2
+exit 0

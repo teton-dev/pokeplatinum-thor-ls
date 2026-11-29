@@ -20,6 +20,7 @@
 #include "constants/battle/battle_controller.h"
 #include "constants/battle/battle_script.h"
 #include "constants/heap.h"
+#include "constants/moves.h"
 #include "constants/sound.h"
 #include "constants/species.h"
 #include "generated/battle_boot_states.h"
@@ -3239,6 +3240,19 @@ static void Task_SlideHealthBoxOut(SysTask *task, void *data)
     }
 }
 
+// The type the move menu shows. Hidden Power's comes from the IVs the engine reads when it is used: the battler's, which
+// after Transform are its target's. A link battle's menus are set up where there is no battler data: the party's then
+static u8 ShownMoveType(BattleSystem *battleSys, int battler, int partySlot, u16 move)
+{
+    if (move == MOVE_HIDDEN_POWER && (BattleSystem_GetBattleType(battleSys) & BATTLE_TYPE_LINK) == FALSE) {
+        const BattleMon *mon = &BattleSystem_GetBattleContext(battleSys)->battleMons[battler];
+
+        return Pokemon_HiddenPowerType(mon->hpIV, mon->attackIV, mon->defenseIV, mon->speedIV, mon->spAttackIV, mon->spDefenseIV);
+    }
+
+    return BoxPokemon_GetMoveType(Pokemon_GetBoxPokemon(BattleSystem_GetPartyPokemon(battleSys, battler, partySlot)), move);
+}
+
 static void Task_PlayerSetCommandSelection(SysTask *task, void *data)
 {
     CommandSetData *commandSetData = data;
@@ -3264,6 +3278,7 @@ static void Task_PlayerSetCommandSelection(SysTask *task, void *data)
             moveDisplayInfo.move[i] = commandSetData->moves[i];
             moveDisplayInfo.curPP[i] = commandSetData->curPP[i];
             moveDisplayInfo.maxPP[i] = commandSetData->maxPP[i];
+            moveDisplayInfo.type[i] = ShownMoveType(commandSetData->battleSys, commandSetData->battler, commandSetData->partySlot, commandSetData->moves[i]);
         }
 
         BattleSubscreen_UpdateMoveDisplay(BattleSystem_GetBattleSubscreen(commandSetData->battleSys), commandSetData->battlerType, &moveDisplayInfo);
@@ -3609,6 +3624,7 @@ static void Task_PlayerShowMoveSelectMenu(SysTask *task, void *data)
             moveSelectData.moveIDs[i] = moveSelectMenuData->moves[i];
             moveSelectData.currPP[i] = moveSelectMenuData->ppCur[i];
             moveSelectData.maxPP[i] = moveSelectMenuData->ppMax[i];
+            moveSelectData.moveTypes[i] = ShownMoveType(moveSelectMenuData->battleSys, moveSelectMenuData->battler, moveSelectMenuData->partySlot, moveSelectMenuData->moves[i]);
         }
 
         moveSelectData.battlerType = moveSelectMenuData->battlerType;

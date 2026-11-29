@@ -2977,19 +2977,9 @@ static s32 TrainerAI_CalcDamage(BattleSystem *battleSys, BattleContext *battleCt
             | ((ivs[STAT_SPEED] & 2) << 2)
             | ((ivs[STAT_SPECIAL_ATTACK] & 2) << 3)
             | ((ivs[STAT_SPECIAL_DEFENSE] & 2) << 4);
-        type = ((ivs[STAT_HP] & 1) >> 0)
-            | ((ivs[STAT_ATTACK] & 1) << 1)
-            | ((ivs[STAT_DEFENSE] & 1) << 2)
-            | ((ivs[STAT_SPEED] & 1) << 3)
-            | ((ivs[STAT_SPECIAL_ATTACK] & 1) << 4)
-            | ((ivs[STAT_SPECIAL_DEFENSE] & 1) << 5);
-
         power = power * 40 / 63 + 30;
-        type = (type * 15 / 63) + 1;
-
-        if (type >= TYPE_MYSTERY) {
-            type++;
-        }
+        type = Pokemon_HiddenPowerType(ivs[STAT_HP], ivs[STAT_ATTACK], ivs[STAT_DEFENSE],
+            ivs[STAT_SPEED], ivs[STAT_SPECIAL_ATTACK], ivs[STAT_SPECIAL_DEFENSE]);
         break;
 
     case MOVE_GYRO_BALL:
@@ -3206,17 +3196,8 @@ static int TrainerAI_MoveType(BattleSystem *battleSys, BattleContext *battleCtx,
         break;
 
     case MOVE_HIDDEN_POWER:
-        result = ((battleCtx->battleMons[battler].hpIV & 1) >> 0)
-            | ((battleCtx->battleMons[battler].attackIV & 1) << 1)
-            | ((battleCtx->battleMons[battler].defenseIV & 1) << 2)
-            | ((battleCtx->battleMons[battler].speedIV & 1) << 3)
-            | ((battleCtx->battleMons[battler].spAttackIV & 1) << 4)
-            | ((battleCtx->battleMons[battler].spDefenseIV & 1) << 5);
-        result = (result * 15 / 63) + 1;
-
-        if (result >= TYPE_MYSTERY) {
-            result++;
-        }
+        result = Pokemon_HiddenPowerType(battleCtx->battleMons[battler].hpIV, battleCtx->battleMons[battler].attackIV, battleCtx->battleMons[battler].defenseIV,
+            battleCtx->battleMons[battler].speedIV, battleCtx->battleMons[battler].spAttackIV, battleCtx->battleMons[battler].spDefenseIV);
         break;
 
     case MOVE_WEATHER_BALL:

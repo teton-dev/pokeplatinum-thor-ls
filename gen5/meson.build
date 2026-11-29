@@ -61,7 +61,6 @@ gen5_sources = [
     'src/ov169/btl_poke_select.c',
     'src/ov169/btl_pospoke.c',
     'src/ov169/btl_tables.c',
-    'src/ov169/btlv_scd.c',
     'src/ov169/condition_effects.c',
     'src/ov169/field_handlers.c',
     # The trainer AI (overlay 170)
@@ -78,7 +77,6 @@ gen5_sources = [
     # The Pokémon summary screen (overlay 207)
     'src/ov207/p_sta_oam.c',
     'src/ov207/p_sta_ribbon.c',
-    'src/ov207/p_sta_skill.c',
     'src/ov207/p_sta_sub.c',
     'src/ov207/p_sta_sys.c',
     'src/ov207/p_status.c',
@@ -95,7 +93,6 @@ gen5_sources = [
     'src/ov287/b_plist_anm.c',
     'src/ov287/b_plist_bmp.c',
     'src/ov287/b_plist_cursor.c',
-    'src/ov287/b_plist_main.c',
     # The scenario battles' screen (overlay 288)
     'src/ov288/b_scenario_graphic.c',
     'src/ov288/b_scenario_main.c',
@@ -274,6 +271,11 @@ gen5_patched = [
     'src/ov168/btlv_effect.c',        # The weather's particles that stay on the arena (btlv_effvm.c)
     'src/ov170/tr_ai.c',              # Jump tables' offsets read in a defined order (the trainer AI)
     'src/ov207/p_sta_info.c',         # The Summary's memo: Platinum's place names (runtime.c)
+    # Hidden Power's own type on the screens (Gen5_PortMoveType, poke_tool.c): the move menu's data, the Summary's and
+    # the battle party list's move lists
+    'src/ov169/btlv_scd.c',
+    'src/ov207/p_sta_skill.c',
+    'src/ov287/b_plist_main.c',
 ]
 
 # The port's own code in place of pokebw2's: where BW2's battle meets what the port has instead of BW2's field,

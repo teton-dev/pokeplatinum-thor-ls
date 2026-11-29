@@ -39,6 +39,7 @@ tools/docker/desktop.sh test tests/scripts/first_battle.txt --from before-starte
 | `name_case_rename_default.txt` | `turtwig` | RENAME keeping the naming screen's starting name: still no nickname, saved in capitals, with the option on or off | ~20 s |
 | `name_case_settings.txt` | `turtwig` | the option in the native settings' recorder (`SIM_NATIVE_SETTINGS=1`, events `toggle @Pokemon names in normal case 1\|list\|close`): the Gameplay page and the page list in the log, then the party shown in normal case | ~20 s |
 | `training_rules.txt` | `turtwig` | the training rules in Platinum's engine ([docs/thor/dev/training-rules.md](../docs/thor/dev/training-rules.md)): Adaptive IVs and No EVs rewrite the party, Less Grinding doubles the EXP, the Standard (14) and Hard (12) caps hold, Off gains; the `[test] party` and `[test] training` lines (test command `training`) | ~40 s |
+| `hidden_power.txt`, `hidden_power_gen5.txt` | `turtwig` | Hidden Power shows each Pokemon's own type (Turtwig Fire, Bidoof Electric, an Unown Ice; test command `spread`): Platinum's screens (Summary, move to learn, Move Reminder, battle move menu before and after a switch, battle party) and, in the second, Gen 5 battles and screens (BW2's Summary, move menu, battle party list; Gen 5 builds) (the check is the shots) | ~1 min each |
 | `gen5_exp_share.txt` | `turtwig` | the whole party's Exp. Share in BW2's engine (run with `-ConfigPrj ExpShareAll=true`): a benched Bidoof gains half, a fainted Starly and an egg none; the checks are the "Gen 5: party N after the battle" lines (Gen 5 builds) | ~1 min |
 | `training_rules_gen5.txt` | `turtwig` | the same in BW2's engine: an EV gained with No EVs off, none with it on, twice the EXP, the cap 14 (Gen 5 builds) | ~1 min |
 | `training_rules_trainer.txt` | `turtwig` | Adaptive IVs on a trainer's party (the log's `Training rules: trainer class`): Roark 20; edit to 851, 264, 267 or 1 for the rival, Lucian, Cynthia, a route trainer | ~10 s |
@@ -167,6 +168,7 @@ One command a line; `#` starts a comment. The game reads the script (`src/port/t
 | `dex` | gives the Pokédex, as Prof. Rowan does |
 | `objpal` | logs which OBJ palette slots hold colors on each screen (`x`) and which are empty (`.`): to find free ones |
 | `use ITEM SLOT` | an item (a medicine, Rare Candy) on the party member in SLOT, as the party menu checks and applies it; logs the result |
+| `spread SLOT BITS` | the party member in SLOT has IVs of 30, or 31 where BITS has the stat's bit (HP, Attack, Defense, Speed, Sp. Atk, Sp. Def): Hidden Power's type (37 Fire, 47 Electric) |
 | `learn MOVE` | the lead's first move becomes MOVE (its number: 127 Waterfall, 352 Water Pulse, 53 Flamethrower), with full PP |
 | `party` | logs the party (with IVs, EXP, the Nuzlocke dead flag and the moves with their PP), the Pokémon in the PC, the Master and Poké Balls in the bag and, for the party, the Pokédex |
 | `shot NAME` | a screenshot, `NAME.png` (the game runs on while it is taken: about 45 frames) |

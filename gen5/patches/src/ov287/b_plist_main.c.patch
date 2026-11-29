@@ -1,0 +1,11 @@
+--- a/src/ov287/b_plist_main.c
++++ b/src/ov287/b_plist_main.c
+@@ -1180,7 +1180,7 @@
+         move->pp = PokeParty_GetParam(row->pkm, PKM_PARAM_MOVE1_PP + i, NULL);
+         move->maxPp = PokeParty_GetParam(row->pkm, PKM_PARAM_MOVE1_PP_UP + i, NULL);
+         move->maxPp = PML_MoveGetMaxPP(move->move, move->maxPp);
+-        move->type = PML_MoveGetParam(move->move, MOVE_PARAM_TYPE);
++        move->type = Gen5_PortMoveType(row->pkm, move->move); // The port: Hidden Power's own type
+         move->category = PML_MoveGetParam(move->move, MOVE_PARAM_CATEGORY);
+         if (PML_MoveIsAlwaysHit(move->move) == TRUE) {
+             move->accuracy = 0;

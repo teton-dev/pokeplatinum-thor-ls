@@ -1,0 +1,19 @@
+--- a/src/ov169/btlv_scd.c
++++ b/src/ov169/btlv_scd.c
+@@ -927,6 +927,8 @@
+     param.noMoveInfo = TransformCheck(scd->mon);
+     for (i = 0; i < count; i++) {
+         param.moves[i] = BattleMon_GetMoveInfo(scd->mon, i, &pp, &maxPP);
++        // The port: by the same Pokemon the move's handler reads for Hidden Power (GetSrcData)
++        param.types[i] = Gen5_PortMoveType(GetSrcData(scd->mon), param.moves[i]);
+         param.pp[i] = pp;
+         param.maxPP[i] = maxPP;
+     }
+@@ -934,6 +936,7 @@
+         param.moves[i] = 0;
+         param.pp[i] = 0;
+         param.maxPP[i] = 0;
++        param.types[i] = 0;
+     }
+     param.pos =
+         BattlePosToViewPos(scd->mainModule, MonIDToBattlePos(scd->mainModule, scd->pokeCon, GetMonID(scd->mon)));

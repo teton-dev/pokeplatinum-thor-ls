@@ -7,6 +7,7 @@
 #include <nitro.h>
 #include <string.h>
 
+#include "constants/moves.h"
 #include "constants/narc.h"
 #include "constants/pokemon.h"
 #include "generated/items.h"
@@ -29,6 +30,7 @@
 #include "res/graphics/sprite_templates/pokemon_summary_screen.h"
 
 static void SetTypeIcon(PokemonSummaryScreen *summaryScreen, u8 spriteIndex, u8 param2, u8 type);
+static u8 ShownMoveType(const PokemonSummaryScreen *summaryScreen, u16 move);
 static void SetMonAndTypeIcons(PokemonSummaryScreen *summaryScreen);
 static void DrawConditionFlash(Sprite *sprite, u32 statValue, u32 highestValue, const s16 *bounds);
 
@@ -1122,7 +1124,7 @@ static void SetMonAndTypeIcons(PokemonSummaryScreen *summaryScreen)
             continue;
         }
 
-        SetTypeIcon(summaryScreen, SUMMARY_MOVE_TYPE_ICON_SPRITE_START + i, 5 + i, MoveTable_LoadParam(summaryScreen->monData.moves[i], MOVEATTRIBUTE_TYPE));
+        SetTypeIcon(summaryScreen, SUMMARY_MOVE_TYPE_ICON_SPRITE_START + i, 5 + i, ShownMoveType(summaryScreen, summaryScreen->monData.moves[i]));
     }
 
     PokemonSummaryScreen_SetMonIcon(summaryScreen);
@@ -1153,13 +1155,13 @@ void PokemonSummaryScreen_UpdateTypeIcons(PokemonSummaryScreen *summaryScreen)
                 continue;
             }
 
-            SetTypeIcon(summaryScreen, SUMMARY_MOVE_TYPE_ICON_SPRITE_START + i, 5 + i, MoveTable_LoadParam(summaryScreen->monData.moves[i], MOVEATTRIBUTE_TYPE));
+            SetTypeIcon(summaryScreen, SUMMARY_MOVE_TYPE_ICON_SPRITE_START + i, 5 + i, ShownMoveType(summaryScreen, summaryScreen->monData.moves[i]));
             Sprite_SetDrawFlag2(summaryScreen->sprites[SUMMARY_MOVE_TYPE_ICON_SPRITE_START + i], TRUE);
             Sprite_SetPositionXY(summaryScreen->sprites[SUMMARY_MOVE_TYPE_ICON_SPRITE_START + i], MOVE_TYPE_ICON_X, MOVE_TYPE_ICON_BASE_Y + i * PIXELS_BETWEEN_MOVES);
         }
 
         if (summaryScreen->data->move != MOVE_NONE) {
-            SetTypeIcon(summaryScreen, SUMMARY_SPRITE_MOVE_TYPE_ICON_5, 5 + 4, MoveTable_LoadParam(summaryScreen->data->move, MOVEATTRIBUTE_TYPE));
+            SetTypeIcon(summaryScreen, SUMMARY_SPRITE_MOVE_TYPE_ICON_5, 5 + 4, ShownMoveType(summaryScreen, summaryScreen->data->move));
             Sprite_SetDrawFlag2(summaryScreen->sprites[SUMMARY_SPRITE_MOVE_TYPE_ICON_5], TRUE);
             Sprite_SetPositionXY(summaryScreen->sprites[SUMMARY_SPRITE_MOVE_TYPE_ICON_5], MOVE_TYPE_ICON_X, MOVE_TYPE_ICON_BASE_Y + LEARNED_MOVES_MAX * PIXELS_BETWEEN_MOVES);
         }
@@ -1196,6 +1198,16 @@ void PokemonSummaryScreen_SetMonTypeIcons(PokemonSummaryScreen *summaryScreen)
 {
     SetTypeIcon(summaryScreen, SUMMARY_SPRITE_MON_TYPE_ICON_1, 3, summaryScreen->monData.type1);
     SetTypeIcon(summaryScreen, SUMMARY_SPRITE_MON_TYPE_ICON_2, 4, summaryScreen->monData.type2);
+}
+
+// A move's type as shown for the Pokemon on screen (the one it knows, or would learn)
+static u8 ShownMoveType(const PokemonSummaryScreen *summaryScreen, u16 move)
+{
+    if (move == MOVE_HIDDEN_POWER) {
+        return summaryScreen->monData.hiddenPowerType;
+    }
+
+    return MoveTable_LoadParam(move, MOVEATTRIBUTE_TYPE);
 }
 
 static void SetTypeIcon(PokemonSummaryScreen *summaryScreen, u8 spriteIndex, u8 param2, u8 type)

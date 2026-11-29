@@ -547,6 +547,16 @@ u8 BoxPokemon_GetForm(BoxPokemon *boxMon);
  */
 BoxPokemon *Pokemon_GetBoxPokemon(Pokemon *mon);
 
+/**
+ * @brief Hidden Power's type for a set of IVs (only each IV's lowest bit counts).
+ */
+int Pokemon_HiddenPowerType(int hpIV, int atkIV, int defIV, int speedIV, int spAtkIV, int spDefIV);
+
+/**
+ * @brief The type to show for a move of this Pokemon: Hidden Power's from its IVs, any other move's own.
+ */
+int BoxPokemon_GetMoveType(BoxPokemon *boxMon, u16 move);
+
 BOOL Pokemon_ShouldLevelUp(Pokemon *mon);
 u16 Pokemon_GetEvolutionTargetSpecies(Party *party, Pokemon *mon, u8 evoClass, u16 evoParam, int *evoTypeResult);
 u16 Pokemon_GetBaseSpeciesFromPersonalData(const u16 species);

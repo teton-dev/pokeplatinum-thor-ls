@@ -3626,6 +3626,30 @@ BoxPokemon *Pokemon_GetBoxPokemon(Pokemon *mon)
     return &mon->box;
 }
 
+// The one copy of Hidden Power's type formula, for the engine and the screens that draw the type
+int Pokemon_HiddenPowerType(int hpIV, int atkIV, int defIV, int speedIV, int spAtkIV, int spDefIV)
+{
+    int bits = (hpIV & 1) | ((atkIV & 1) << 1) | ((defIV & 1) << 2) | ((speedIV & 1) << 3) | ((spAtkIV & 1) << 4)
+        | ((spDefIV & 1) << 5);
+    int type = bits * 15 / 63 + 1;
+
+    return type >= TYPE_MYSTERY ? type + 1 : type;
+}
+
+int BoxPokemon_GetMoveType(BoxPokemon *boxMon, u16 move)
+{
+    if (move != MOVE_HIDDEN_POWER) {
+        return MoveTable_LoadParam(move, MOVEATTRIBUTE_TYPE);
+    }
+
+    return Pokemon_HiddenPowerType(BoxPokemon_GetValue(boxMon, MON_DATA_HP_IV, NULL),
+        BoxPokemon_GetValue(boxMon, MON_DATA_ATK_IV, NULL),
+        BoxPokemon_GetValue(boxMon, MON_DATA_DEF_IV, NULL),
+        BoxPokemon_GetValue(boxMon, MON_DATA_SPEED_IV, NULL),
+        BoxPokemon_GetValue(boxMon, MON_DATA_SPATK_IV, NULL),
+        BoxPokemon_GetValue(boxMon, MON_DATA_SPDEF_IV, NULL));
+}
+
 BOOL Pokemon_ShouldLevelUp(Pokemon *mon)
 {
     u16 monSpecies = Pokemon_GetValue(mon, MON_DATA_SPECIES, NULL);

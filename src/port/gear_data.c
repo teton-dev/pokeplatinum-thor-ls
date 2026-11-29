@@ -11,6 +11,7 @@
 #include "constants/charcode.h"
 #include "constants/map_object.h"
 #include "constants/heap.h"
+#include "constants/moves.h"
 #include "constants/narc.h"
 #include "constants/species.h"
 #include "constants/string.h"
@@ -392,7 +393,7 @@ static void FillMon(Pokemon *mon, GearMon *gm)
         move->pp = Pokemon_GetValue(mon, MON_DATA_MOVE1_PP + m, NULL);
         move->maxPp = Pokemon_GetValue(mon, MON_DATA_MOVE1_MAX_PP + m, NULL);
         const CachedMove *data = MoveData(move->id);
-        move->type = data->type;
+        move->type = move->id == MOVE_HIDDEN_POWER ? BoxPokemon_GetMoveType(Pokemon_GetBoxPokemon(mon), move->id) : data->type;
         move->power = data->power;
         move->accuracy = data->accuracy;
         move->category = data->category;
@@ -972,6 +973,9 @@ BOOL Gear_GetBattleMenu(GearBattleMenu *out)
         for (int m = 0; m < 4; m++) {
             FillMove(&out->moves[m], menu.data.moveData.moveIDs[m], menu.data.moveData.currPP[m],
                 menu.data.moveData.maxPP[m]);
+            if (out->moves[m].id != 0) {
+                out->moves[m].type = menu.data.moveData.moveTypes[m];
+            }
         }
         break;
     case 12:
@@ -1099,7 +1103,9 @@ BOOL Gear_GetBattle(GearBattle *out)
                 continue;
             }
             const CachedMove *data = MoveData(move->id);
-            move->type = data->type;
+            move->type = move->id != MOVE_HIDDEN_POWER
+                ? data->type
+                : Pokemon_HiddenPowerType(mon->hpIV, mon->attackIV, mon->defenseIV, mon->speedIV, mon->spAttackIV, mon->spDefenseIV);
             move->power = data->power;
             move->accuracy = data->accuracy;
             move->category = data->category;

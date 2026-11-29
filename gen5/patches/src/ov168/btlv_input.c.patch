@@ -34,7 +34,28 @@
      if (work->studioMode != BTL_STUDIO_MODE_NONE) {
          fileId += 0x86;
      }
-@@ -3217,15 +3232,15 @@
+@@ -2696,7 +2711,7 @@
+ 
+     for (i = 0; i < 4; i++) {
+         if (param->moves[i] != MOVE_NONE) {
+-            type = PML_MoveGetParam(param->moves[i], MOVE_PARAM_TYPE);
++            type = param->types[i];
+             palette = MOVE_TYPE_TILE_PALETTES[type];
+             work->moveActors[i] = ClActor_Create(work->moveUnit, work->moveChars[i], work->movePalette,
+                                                  work->moveCellAnims, &ACTOR_SETUP, CLACT_SURFACE_SUB, work->heapId);
+@@ -2832,9 +2847,11 @@
+         param.moves[i] = 0;
+         param.pp[i] = 0;
+         param.maxPP[i] = 0;
++        param.types[i] = 0;
+     }
+     for (i = 0; i < GetBattleMonMoveCount(work->mons[work->pokeSlot]); i++) {
+         param.moves[i] = BattleMon_GetMoveInfo(work->mons[work->pokeSlot], i, &param.pp[i], &param.maxPP[i]);
++        param.types[i] = Gen5_PortMoveType(GetSrcData(work->mons[work->pokeSlot]), param.moves[i]);
+     }
+     BtlvInput_DrawMoveTiles(work, &param);
+     work->buttonEnabled[BTLV_INPUT_MOVE_ROTATE_LEFT] = ROTATE_BUTTONS_ENABLED[work->pokeSlot][0];
+@@ -3217,15 +3234,15 @@
      for (i = 0; i < 4; i++) {
          MI_CpuCopy16(
              &pixels[i * 0x1c0],

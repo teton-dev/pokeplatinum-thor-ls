@@ -6057,19 +6057,9 @@ static BOOL BtlCmd_CalcHiddenPowerParams(BattleSystem *battleSys, BattleContext 
         | ((ATTACKING_MON.spAttackIV & 2) << 3)
         | ((ATTACKING_MON.spDefenseIV & 2) << 4);
 
-    battleCtx->moveType = (ATTACKING_MON.hpIV & 1)
-        | ((ATTACKING_MON.attackIV & 1) << 1)
-        | ((ATTACKING_MON.defenseIV & 1) << 2)
-        | ((ATTACKING_MON.speedIV & 1) << 3)
-        | ((ATTACKING_MON.spAttackIV & 1) << 4)
-        | ((ATTACKING_MON.spDefenseIV & 1) << 5);
-
     battleCtx->movePower = battleCtx->movePower * 40 / 63 + 30;
-    battleCtx->moveType = battleCtx->moveType * 15 / 63 + 1;
-
-    if (battleCtx->moveType >= TYPE_MYSTERY) {
-        battleCtx->moveType++;
-    }
+    battleCtx->moveType = Pokemon_HiddenPowerType(ATTACKING_MON.hpIV, ATTACKING_MON.attackIV, ATTACKING_MON.defenseIV,
+        ATTACKING_MON.speedIV, ATTACKING_MON.spAttackIV, ATTACKING_MON.spDefenseIV);
 
     return FALSE;
 }

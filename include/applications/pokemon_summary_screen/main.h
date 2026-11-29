@@ -397,6 +397,7 @@ typedef struct PokemonSummaryMonData {
     u32 pokerus : 2;
 
     u32 ribbons[4];
+    u8 hiddenPowerType;
 } PokemonSummaryMonData;
 
 typedef struct PokemonSummaryMonSpriteData {

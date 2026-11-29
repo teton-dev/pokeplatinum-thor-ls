@@ -122,6 +122,7 @@ typedef struct MoveSelectData {
     u8 currPP[4];
     u8 maxPP[4];
     u8 battlerType;
+    u8 moveTypes[4]; // The types shown: Hidden Power's is the Pokemon's own
 } MoveSelectData;
 
 typedef struct TargetMonData {
@@ -163,6 +164,7 @@ typedef struct MoveDisplayInfo {
     u16 move[LEARNED_MOVES_MAX];
     u16 curPP[LEARNED_MOVES_MAX];
     u16 maxPP[LEARNED_MOVES_MAX];
+    u8 type[LEARNED_MOVES_MAX]; // The types shown: Hidden Power's is the Pokemon's own
 } MoveDisplayInfo;
 
 typedef struct MoveDisplayData {

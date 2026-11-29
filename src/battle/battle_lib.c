@@ -7935,17 +7935,8 @@ static int CalcMoveType(BattleSystem *battleSys, BattleContext *battleCtx, int i
         break;
 
     case MOVE_HIDDEN_POWER:
-        type = ((battleCtx->battleMons[item].hpIV & 1) >> 0)
-            | ((battleCtx->battleMons[item].attackIV & 1) << 1)
-            | ((battleCtx->battleMons[item].defenseIV & 1) << 2)
-            | ((battleCtx->battleMons[item].speedIV & 1) << 3)
-            | ((battleCtx->battleMons[item].spAttackIV & 1) << 4)
-            | ((battleCtx->battleMons[item].spDefenseIV & 1) << 5);
-        type = (type * 15 / 63) + 1;
-
-        if (type >= TYPE_MYSTERY) {
-            type++;
-        }
+        type = Pokemon_HiddenPowerType(battleCtx->battleMons[item].hpIV, battleCtx->battleMons[item].attackIV, battleCtx->battleMons[item].defenseIV,
+            battleCtx->battleMons[item].speedIV, battleCtx->battleMons[item].spAttackIV, battleCtx->battleMons[item].spDefenseIV);
         break;
 
     case MOVE_WEATHER_BALL:
@@ -8217,17 +8208,8 @@ int Move_CalcVariableType(BattleSystem *battleSys, BattleContext *battleCtx, Pok
         break;
 
     case MOVE_HIDDEN_POWER:
-        type = ((Pokemon_GetValue(mon, MON_DATA_HP_IV, NULL) & 1) >> 0)
-            | ((Pokemon_GetValue(mon, MON_DATA_ATK_IV, NULL) & 1) << 1)
-            | ((Pokemon_GetValue(mon, MON_DATA_DEF_IV, NULL) & 1) << 2)
-            | ((Pokemon_GetValue(mon, MON_DATA_SPEED_IV, NULL) & 1) << 3)
-            | ((Pokemon_GetValue(mon, MON_DATA_SPATK_IV, NULL) & 1) << 4)
-            | ((Pokemon_GetValue(mon, MON_DATA_SPDEF_IV, NULL) & 1) << 5);
-        type = (type * 15 / 63) + 1;
-
-        if (type >= TYPE_MYSTERY) {
-            type++;
-        }
+        type = Pokemon_HiddenPowerType(Pokemon_GetValue(mon, MON_DATA_HP_IV, NULL), Pokemon_GetValue(mon, MON_DATA_ATK_IV, NULL), Pokemon_GetValue(mon, MON_DATA_DEF_IV, NULL),
+            Pokemon_GetValue(mon, MON_DATA_SPEED_IV, NULL), Pokemon_GetValue(mon, MON_DATA_SPATK_IV, NULL), Pokemon_GetValue(mon, MON_DATA_SPDEF_IV, NULL));
         break;
 
     case MOVE_WEATHER_BALL:

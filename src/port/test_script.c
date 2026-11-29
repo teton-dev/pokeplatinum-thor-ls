@@ -476,6 +476,14 @@ static BOOL ParseLine(char *text, int line, TestCommand *command)
         command->x = atoi(words[1]);
         command->y = atoi(words[2]);
         return TRUE;
+    } else if (strcmp(words[0], "spread") == 0 && count == 3) {
+        // spread SLOT BITS: the party's Pokemon in SLOT has IVs of 30, or 31 where BITS has the stat's bit (HP, Attack,
+        // Defense, Speed, Sp. Atk, Sp. Def), for Hidden Power's type
+        command->op = OP_TEACH;
+        command->x = atoi(words[2]);
+        command->y = -4;
+        command->frames = atoi(words[1]);
+        return TRUE;
     } else if (strcmp(words[0], "hold") == 0 && count == 2) {
         // hold ITEM: the party's first Pokemon holds ITEM
         command->op = OP_TEACH;
@@ -1315,6 +1323,17 @@ static u16 Step(void)
             Pokemon *mon = Party_GetPokemonBySlotIndex(SaveData_GetParty(SaveData_Ptr()), 0);
             u32 move = command->x;
             u32 pp = 20;
+            if (command->y == -4) {
+                Pokemon *target = Party_GetPokemonBySlotIndex(SaveData_GetParty(SaveData_Ptr()), command->frames);
+                for (int i = 0; i < 6; i++) {
+                    u32 iv = 30 | (command->x >> i & 1);
+                    Pokemon_SetValue(target, MON_DATA_HP_IV + i, &iv);
+                }
+                Pokemon_CalcLevelAndStats(target);
+                printf("[test] slot %d has IV bits %d\n", command->frames, command->x);
+                Next();
+                continue;
+            }
             if (command->y == -2) {
                 Pokemon_SetValue(mon, MON_DATA_ABILITY, &move);
                 printf("[test] the first Pokemon has ability %d\n", command->x);

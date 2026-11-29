@@ -71,6 +71,13 @@ every Pokemon obeying, the Fairy type and its type chart, the Fairy move colours
 Pokedex icon, and the Pokemon in Professor Rowan's introduction. The SpeedUp patch's
 code changes (instant text and HP bars) are not carried over.
 
+## Hidden Power shows its type
+
+Hidden Power's type depends on the Pokemon's IVs; the DS games show it as Normal. Here the battle's move menu (with
+its colour), the Summary's move list and the move to learn, the in-battle party's move list and the Move Reminder
+show the type that Pokemon's Hidden Power really has: in Platinum and HGSS, in their own battles and screens and in
+the Gen 5 ones. The bag's TM10 stays Normal (no Pokemon to go by).
+
 ## Randomizer
 
 *Settings > Games > Add a game*: after choosing the ROM (and patches, Renegade Platinum

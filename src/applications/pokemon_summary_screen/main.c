@@ -1123,6 +1123,7 @@ static void SetMonDataFromMon(PokemonSummaryScreen *summaryScreen, Pokemon *mon,
     monData->speed = Pokemon_GetValue(mon, MON_DATA_SPEED, NULL);
     monData->ability = Pokemon_GetValue(mon, MON_DATA_ABILITY, NULL);
     monData->nature = Pokemon_GetNature(mon);
+    monData->hiddenPowerType = BoxPokemon_GetMoveType(boxMon, MOVE_HIDDEN_POWER);
 
     u16 i;
     u8 maxPP;

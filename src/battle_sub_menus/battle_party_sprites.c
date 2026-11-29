@@ -719,7 +719,7 @@ static void DrawStandardMovesSprites(BattleParty *battleParty)
     }
 
     if (battleParty->context->moveToLearn != MOVE_NONE) {
-        InitializeTypeIcon(battleParty, battleParty->sprites[MOVE_TO_LEARN_TYPE_SPRITE_INDEX], MOVE_TYPES_CHAR_RESOURCE_ID_OFFSET + MOVE_TO_LEARN_SLOT, MoveTable_LoadParam(battleParty->context->moveToLearn, MOVEATTRIBUTE_TYPE));
+        InitializeTypeIcon(battleParty, battleParty->sprites[MOVE_TO_LEARN_TYPE_SPRITE_INDEX], MOVE_TYPES_CHAR_RESOURCE_ID_OFFSET + MOVE_TO_LEARN_SLOT, BoxPokemon_GetMoveType(Pokemon_GetBoxPokemon(pokemon->mon), battleParty->context->moveToLearn));
         DrawSprite(battleParty->sprites[MOVE_TO_LEARN_TYPE_SPRITE_INDEX], sLearnMoveScreenMoveTypeSpritePositions[MOVE_TO_LEARN_SLOT].x, sLearnMoveScreenMoveTypeSpritePositions[MOVE_TO_LEARN_SLOT].y);
     }
 }

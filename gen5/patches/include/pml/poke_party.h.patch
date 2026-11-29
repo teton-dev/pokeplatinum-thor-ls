@@ -18,3 +18,12 @@
  // The size of a Pokémon's data
  u32 PokeParty_GetPkmRawSize(void);
  // The size of a boxed Pokémon's data
+@@ -360,6 +360,8 @@
+ s8 doesNatureAffectStat(PartyPkm *pkm, u32 stat);
+ 
+ u8 getHiddenPowerType(PartyPkm *pkm);
++// The port: the type the screens show for a move of this Pokemon: Hidden Power's is the one its handler gives it
++u8 Gen5_PortMoveType(PartyPkm *pkm, u16 move);
+ u32 getHiddenPowerBasePwr(PartyPkm *pkm);
+ 
+ // LearnMove and LearnMoveTutor found no free move slot, distinct from the next-level NO_SLOT flag.

@@ -73,7 +73,19 @@
      if (PML_PkmDecryptCheck(pkm) == TRUE) {
          PML_PkmSetParamCore(pkm, param, value);
      }
-@@ -1867,7 +1867,7 @@
+@@ -1190,6 +1190,11 @@
+     return hpTypes[value];
+ }
+ 
++// The port: Hidden Power's type for the screens (btlv_input.c, b_plist, p_sta_skill.c)
++u8 Gen5_PortMoveType(PartyPkm *pkm, u16 move) {
++    return move == MOVE_HIDDEN_POWER ? getHiddenPowerType(pkm) : PML_MoveGetType(move);
++}
++
+ u32 getHiddenPowerBasePwr(PartyPkm *pkm) {
+     u32 value = 0;
+ 
+@@ -1867,7 +1872,7 @@
      return result;
  }
  
@@ -82,7 +94,7 @@
      switch (field) {
      case PKM_PARAM_STATUS:
          pkm->statusCond = value;
-@@ -1911,7 +1911,7 @@
+@@ -1911,7 +1916,7 @@
  }
  
  // Writes a field of a decrypted Pokémon. An effort value is cut down to what the total and the stat allow
@@ -91,7 +103,7 @@
      u64 bit;
      PkmBlockA *blockA = PML_PkmGetParamBlockCore(pkm, pkm->pid, 0);
      PkmBlockB *blockB = PML_PkmGetParamBlockCore(pkm, pkm->pid, 1);
-@@ -2484,7 +2484,7 @@
+@@ -2484,7 +2489,7 @@
  static void setNameToNick(BoxPkm *pkm) {
      GFL_MsgDataLoadRawStr(g_PMLSpeciesNamesResident, PML_PkmGetParam(pkm, PKM_PARAM_SPECIES, NULL), g_PMLPkmStringTemp,
                            NELEMS(g_PMLPkmStringTemp));

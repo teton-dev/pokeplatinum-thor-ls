@@ -45,3 +45,12 @@
          }
      }
  }
+@@ -536,7 +552,7 @@
+     }
+     if (wk->param->move != 0 && wk->param->mode == BPLIST_MODE_FORGET_MOVE) {
+         BPlistObj_LoadTypeIcon(wk, wk->actors[actor + i], chars + i,
+-                               PML_MoveGetParam(wk->param->move, MOVE_PARAM_TYPE));
++                               Gen5_PortMoveType(pkm->pkm, wk->param->move)); // The port: Hidden Power's own type
+         BPlistObj_ShowAt(wk->actors[actor + i], &sBPlistMoveListTypePositions[i]);
+     }
+     wk->typeIconBuf ^= 1;

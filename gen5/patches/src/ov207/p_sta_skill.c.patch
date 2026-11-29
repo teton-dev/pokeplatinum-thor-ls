@@ -1,0 +1,11 @@
+--- a/src/ov207/p_sta_skill.c
++++ b/src/ov207/p_sta_skill.c
+@@ -1299,7 +1299,7 @@
+     }
+     if (plate->isDirty == TRUE) {
+         if (move != MOVE_NONE) {
+-            type = PML_MoveGetType(move);
++            type = Gen5_PortMoveType(PStatus_GetPartyPkm(wk), move); // The port: Hidden Power's own type
+             ClActSys_GetCharProxy(wk->typeIconChars[type], &proxy);
+             ClActor_SetImageProxy(plate->typeIcon, &proxy);
+             ClActor_SetPalette(plate->typeIcon, AppMenuCommon_GetTypeIconPaletteIndex(type), 1);
