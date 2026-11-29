@@ -1,6 +1,6 @@
 import ndspy.rom,re,collections
-jp=ndspy.rom.NintendoDSRom.fromFile('/Users/trysten/thor-dev/HEARTGOLD_JP.nds')
-us=ndspy.rom.NintendoDSRom.fromFile('/Users/trysten/thor-dev/Pokemon - HeartGold Version (USA).nds')
+jp=ndspy.rom.NintendoDSRom.fromFile('/Users/me/thor-dev/HEARTGOLD_JP.nds')
+us=ndspy.rom.NintendoDSRom.fromFile('/Users/me/thor-dev/Pokemon - HeartGold Version (USA).nds')
 import ndspy.codeCompression as cc
 ja=bytes(cc.decompress(jp.arm9));ua=bytes(cc.decompress(us.arm9))
 print(len(ja),len(ua),hex(jp.arm9RamAddress),hex(us.arm9RamAddress))

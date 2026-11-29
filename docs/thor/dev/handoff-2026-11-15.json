@@ -9,7 +9,7 @@
     "~/pokeplatinum-thor-ls/docs/thor/dev/gen5-battles.md",
     "~/pokeplatinum-thor-ls/docs/thor/dev/hgss-game-corner.md",
     "~/pokeheartgold-thor-ls/tests/README.md",
-    "~/.claude/projects/-Users-trysten-pokeplatinum-thor-ls/memory/MEMORY.md"
+    "~/.claude/projects/-Users-me-pokeplatinum-thor-ls/memory/MEMORY.md"
   ],
   "rules": {
     "commit_trailer": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",

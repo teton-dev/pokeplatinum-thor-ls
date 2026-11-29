@@ -1,6 +1,6 @@
 import ndspy.rom, sys
-jp=ndspy.rom.NintendoDSRom.fromFile('/Users/trysten/thor-dev/HEARTGOLD_JP.nds')
-us=ndspy.rom.NintendoDSRom.fromFile('/Users/trysten/thor-dev/Pokemon - HeartGold Version (USA).nds')
+jp=ndspy.rom.NintendoDSRom.fromFile('/Users/me/thor-dev/HEARTGOLD_JP.nds')
+us=ndspy.rom.NintendoDSRom.fromFile('/Users/me/thor-dev/Pokemon - HeartGold Version (USA).nds')
 def files(r):
     d={}
     def walk(f,p):

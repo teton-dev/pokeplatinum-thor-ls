@@ -4,7 +4,7 @@
 #
 #   tools/docker/desktop.sh test tests/scripts/cart_names.txt --from turtwig
 
-cartname /Users/trysten/thor-dev/desktop
-cartname /Users/trysten/thor-dev/desktop-renegade
-cartname /Users/trysten/thor-dev/desktop-following
+cartname /Users/me/thor-dev/desktop
+cartname /Users/me/thor-dev/desktop-renegade
+cartname /Users/me/thor-dev/desktop-following
 exit 0

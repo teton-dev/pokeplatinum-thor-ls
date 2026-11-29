@@ -1,11 +1,11 @@
 import ndspy.rom, struct
 from capstone import *
-jp=ndspy.rom.NintendoDSRom.fromFile('/Users/trysten/thor-dev/HEARTGOLD_JP.nds')
+jp=ndspy.rom.NintendoDSRom.fromFile('/Users/me/thor-dev/HEARTGOLD_JP.nds')
 o=jp.loadArm9Overlays()[77]
 d=bytes(o.data); base=o.ramAddress
 print(hex(base),len(d),'bss',o.bssSize if hasattr(o,'bssSize') else '')
-open('/private/tmp/claude-502/-Users-trysten-pokeplatinum-thor-ls/3a2b8559-f9f5-4b67-8173-42c266aadeda/scratchpad/jp/ov77.bin','wb').write(d)
-open('/private/tmp/claude-502/-Users-trysten-pokeplatinum-thor-ls/3a2b8559-f9f5-4b67-8173-42c266aadeda/scratchpad/jp/arm9.bin','wb').write(bytes(jp.arm9))
+open('/private/tmp/claude-502/-Users-me-pokeplatinum-thor-ls/3a2b8559-f9f5-4b67-8173-42c266aadeda/scratchpad/jp/ov77.bin','wb').write(d)
+open('/private/tmp/claude-502/-Users-me-pokeplatinum-thor-ls/3a2b8559-f9f5-4b67-8173-42c266aadeda/scratchpad/jp/arm9.bin','wb').write(bytes(jp.arm9))
 print(hex(jp.arm9RamAddress))
 # find function prologues (thumb push with lr)
 import re

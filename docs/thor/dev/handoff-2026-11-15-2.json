@@ -8,7 +8,7 @@
     "~/pokeplatinum-thor-ls/docs/thor/dev/gen5-battles.md (sections 'The rest of the battles, second pass' and 'After the catch, and the catching tutorial')",
     "~/pokeplatinum-thor-ls/docs/thor/dev/hgss.md (section 'The Bug-Catching Contest, legendaries, roamers and the rest')",
     "~/pokeplatinum-thor-ls/docs/thor/dev/handoff-2026-11-15.json (rules, workflows, device details still apply)",
-    "~/.claude/projects/-Users-trysten-pokeplatinum-thor-ls/memory/gen5-gameplay-pass.md"
+    "~/.claude/projects/-Users-me-pokeplatinum-thor-ls/memory/gen5-gameplay-pass.md"
   ],
   "rules": {
     "commit_trailer": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
